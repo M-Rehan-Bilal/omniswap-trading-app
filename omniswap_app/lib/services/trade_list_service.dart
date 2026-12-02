@@ -1,0 +1,213 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../models/trade_summary.dart';
+
+/// Loads every trade the signed-in user takes part in.
+///
+/// RLS already limits the rows: `trades`, `trade_items`, and the item
+/// photos are visible only to participants. `trade_participants` shows only
+/// my own row, so the other person's verification stays hidden.
+class TradeListService {
+  TradeListService([SupabaseClient? client])
+      : _client = client ?? Supabase.instance.client;
+
+  final SupabaseClient _client;
+
+  static const String _imageBucket = 'item-images';
+  static const int _signedUrlSeconds = 60 * 60;
+
+  String get _me {
+    final user = _client.auth.currentUser;
+    if (user == null) throw StateError('No signed-in user.');
+    return user.id;
+  }
+
+  /// Open trades first, then the rest. Newest first within each group.
+  Future<List<TradeSummary>> fetchMyTrades() async {
+    final me = _me;
+
+    final tradeRows = _maps(await _client
+        .from('trades')
+        .select('id, status, created_at, ended_at, verify_by, cancel_reason')
+        .order('created_at', ascending: false));
+    if (tradeRows.isEmpty) return [];
+
+    final ids = [for (final row in tradeRows) row['id'] as String];
+
+    // My own participation row: verification status only.
+    final participantRows = _maps(await _client
+        .from('trade_participants')
+        .select('trade_id, received_verified_at')
+        .eq('user_id', me)
+        .inFilter('trade_id', ids));
+
+    final iVerifiedByTrade = {
+      for (final row in participantRows)
+        row['trade_id'] as String: row['received_verified_at'] != null,
+    };
+
+    // Every item in these trades, with its giver and receiver.
+    final itemRows = _maps(await _client
+        .from('trade_items')
+        .select('trade_id, giver_user_id, receiver_user_id, '
+        'items(title, item_images(position, storage_key))')
+        .inFilter('trade_id', ids));
+
+    final otherIds = <String>{};
+    for (final row in itemRows) {
+      for (final key in const ['giver_user_id', 'receiver_user_id']) {
+        final id = row[key] as String;
+        if (id != me) otherIds.add(id);
+      }
+    }
+    final names = await _loadNames(otherIds);
+
+    final rowsByTrade = <String, List<Map<String, dynamic>>>{};
+    for (final row in itemRows) {
+      rowsByTrade.putIfAbsent(row['trade_id'] as String, () => []).add(row);
+    }
+
+    // First pass: read the rows. Photo paths are signed in one batch after.
+    final drafts = <_TradeDraft>[];
+    for (final trade in tradeRows) {
+      final id = trade['id'] as String;
+      final rows = rowsByTrade[id] ?? const <Map<String, dynamic>>[];
+
+      String? counterpartId;
+      final giving = <_EntryDraft>[];
+      final receiving = <_EntryDraft>[];
+
+      for (final row in rows) {
+        final giver = row['giver_user_id'] as String;
+        final receiver = row['receiver_user_id'] as String;
+        counterpartId ??= giver == me ? receiver : giver;
+
+        final entry = _EntryDraft.fromRow(row['items']);
+        (giver == me ? giving : receiving).add(entry);
+      }
+
+      drafts.add(_TradeDraft(
+        trade: trade,
+        counterpartId: counterpartId,
+        giving: giving,
+        receiving: receiving,
+        iVerified: iVerifiedByTrade[id] ?? false,
+      ));
+    }
+
+    final paths = <String>{};
+    for (final draft in drafts) {
+      for (final entry in [...draft.giving, ...draft.receiving]) {
+        final path = entry.path;
+        if (path != null) paths.add(path);
+      }
+    }
+    final urls = await _signPaths(paths);
+
+    String? urlOf(String? path) => path == null ? null : urls[path];
+
+    final summaries = [
+      for (final draft in drafts)
+        TradeSummary(
+          id: draft.trade['id'] as String,
+          status: TradeStatus.fromDb(draft.trade['status'] as String),
+          createdAt: DateTime.parse(draft.trade['created_at'] as String),
+          endedAt: _parseOrNull(draft.trade['ended_at']),
+          verifyBy: _parseOrNull(draft.trade['verify_by']),
+          cancelReason: draft.trade['cancel_reason'] as String?,
+          counterpartName: names[draft.counterpartId ?? ''] ?? 'Unknown user',
+          giving: [
+            for (final e in draft.giving)
+              TradeEntry(title: e.title, url: urlOf(e.path)),
+          ],
+          receiving: [
+            for (final e in draft.receiving)
+              TradeEntry(title: e.title, url: urlOf(e.path)),
+          ],
+          iVerified: draft.iVerified,
+        ),
+    ];
+
+    summaries.sort((a, b) {
+      if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+    return summaries;
+  }
+
+  /// Display names for the other people in these trades.
+  /// public_profiles hides phone numbers and emails.
+  Future<Map<String, String>> _loadNames(Set<String> ids) async {
+    if (ids.isEmpty) return {};
+
+    final rows = _maps(await _client
+        .from('public_profiles')
+        .select('id, display_name')
+        .inFilter('id', ids.toList()));
+
+    return {
+      for (final row in rows)
+        row['id'] as String: row['display_name'] as String,
+    };
+  }
+
+  Future<Map<String, String>> _signPaths(Set<String> paths) async {
+    if (paths.isEmpty) return {};
+
+    final storage = _client.storage.from(_imageBucket);
+    final urls = <String, String>{};
+
+    await Future.wait(paths.map((path) async {
+      try {
+        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
+      } catch (_) {
+        // Skip this photo. The row shows a placeholder.
+      }
+    }));
+    return urls;
+  }
+}
+
+class _TradeDraft {
+  const _TradeDraft({
+    required this.trade,
+    required this.counterpartId,
+    required this.giving,
+    required this.receiving,
+    required this.iVerified,
+  });
+
+  final Map<String, dynamic> trade;
+  final String? counterpartId;
+  final List<_EntryDraft> giving;
+  final List<_EntryDraft> receiving;
+  final bool iVerified;
+}
+
+class _EntryDraft {
+  const _EntryDraft({required this.title, required this.path});
+
+  final String title;
+  final String? path;
+
+  factory _EntryDraft.fromRow(Object? raw) {
+    final item = raw as Map<String, dynamic>?;
+    if (item == null) return const _EntryDraft(title: 'Item', path: null);
+
+    final images = _maps(item['item_images'])
+      ..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
+
+    return _EntryDraft(
+      title: item['title'] as String,
+      path: images.isEmpty ? null : images.first['storage_key'] as String,
+    );
+  }
+}
+
+List<Map<String, dynamic>> _maps(Object? value) => [
+  for (final e in (value as List<dynamic>? ?? const <dynamic>[]))
+    e as Map<String, dynamic>,
+];
+
+DateTime? _parseOrNull(Object? value) =>
+    value == null ? null : DateTime.parse(value as String);
