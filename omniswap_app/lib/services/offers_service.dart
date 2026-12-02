@@ -15,9 +15,11 @@ class OffersService {
   static const String _imageBucket = 'item-images';
   static const int _signedUrlSeconds = 60 * 60;
 
+  /// offer_post_items is a snapshot of the post's items, taken when the offer
+  /// was made. It stays correct after the post closes.
   static const String _offerSelect =
       'id, offerer_id, target_post_id, target_owner_id, status, created_at, '
-      'offer_items(item_id)';
+      'offer_items(item_id), offer_post_items(item_id)';
 
   String get currentUserId {
     final user = _client.auth.currentUser;
@@ -90,28 +92,21 @@ class OffersService {
     if (rows.isEmpty) return [];
 
     final itemIds = <String>{};
-    final postIds = <String>{};
     final userIds = <String>{};
     for (final row in rows) {
-      for (final oi in (row['offer_items'] as List<dynamic>? ?? const [])) {
-        itemIds.add((oi as Map<String, dynamic>)['item_id'] as String);
-      }
-      postIds.add(row['target_post_id'] as String);
+      itemIds.addAll(_itemIdsOf(row['offer_items']));
+      itemIds.addAll(_itemIdsOf(row['offer_post_items']));
       userIds.add(row['offerer_id'] == me
           ? row['target_owner_id'] as String
           : row['offerer_id'] as String);
     }
 
     final items = await _fetchItems(itemIds);
-    final posts = await _fetchPostItems(postIds);
     final names = await _fetchNames(userIds);
 
     final paths = <String>{
       for (final i in items.values)
         if (i.coverPath != null) i.coverPath!,
-      for (final list in posts.values)
-        for (final i in list)
-          if (i.coverPath != null) i.coverPath!,
     };
     final urls = await _signPaths(paths);
 
@@ -121,34 +116,36 @@ class OffersService {
       conditionLabel: raw.conditionLabel,
     );
 
+    /// The items linked to one offer, sorted by title. Items that cannot be
+    /// read (for example, deleted) are skipped.
+    List<_RawItem> resolve(Object? link) {
+      final found = [
+        for (final id in _itemIdsOf(link))
+          if (items[id] != null) items[id]!,
+      ];
+      found.sort(
+              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      return found;
+    }
+
     final summaries = <OfferSummary>[];
     for (final row in rows) {
       final isSent = row['offerer_id'] == me;
-      final postId = row['target_post_id'] as String;
       final otherId = isSent
           ? row['target_owner_id'] as String
           : row['offerer_id'] as String;
 
-      final offered = <_RawItem>[];
-      for (final oi in (row['offer_items'] as List<dynamic>? ?? const [])) {
-        final itemId = (oi as Map<String, dynamic>)['item_id'] as String;
-        final raw = items[itemId];
-        if (raw != null) offered.add(raw);
-      }
-      offered.sort(
-              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-
       summaries.add(OfferSummary(
         id: row['id'] as String,
-        postId: postId,
+        postId: row['target_post_id'] as String,
         status: OfferStatus.fromDb(row['status'] as String),
         createdAt: DateTime.parse(row['created_at'] as String),
         isSent: isSent,
         otherUserId: otherId,
         otherName: names[otherId] ?? 'Unknown user',
-        offered: [for (final raw in offered) entry(raw)],
+        offered: [for (final raw in resolve(row['offer_items'])) entry(raw)],
         postItems: [
-          for (final raw in posts[postId] ?? const <_RawItem>[]) entry(raw),
+          for (final raw in resolve(row['offer_post_items'])) entry(raw),
         ],
       ));
     }
@@ -158,6 +155,12 @@ class OffersService {
   // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
+
+  /// The item ids in an embedded list such as offer_items or offer_post_items.
+  static List<String> _itemIdsOf(Object? link) => [
+    for (final e in (link as List<dynamic>? ?? const <dynamic>[]))
+      (e as Map<String, dynamic>)['item_id'] as String,
+  ];
 
   Future<Map<String, _RawItem>> _fetchItems(Set<String> ids) async {
     if (ids.isEmpty) return {};
@@ -174,32 +177,6 @@ class OffersService {
           _conditionLabel(row['item_condition']),
         ),
     };
-  }
-
-  /// The items of each target post. A post that was removed cannot be read,
-  /// so it is missing from the result.
-  Future<Map<String, List<_RawItem>>> _fetchPostItems(Set<String> ids) async {
-    if (ids.isEmpty) return {};
-    final rows = await _client
-        .from('posts')
-        .select('id, items(id, title, item_condition, '
-        'item_images(position, storage_key))')
-        .inFilter('id', ids.toList());
-
-    final result = <String, List<_RawItem>>{};
-    for (final row in rows) {
-      final items = [
-        for (final raw in (row['items'] as List<dynamic>? ?? const []))
-          _RawItem(
-            (raw as Map<String, dynamic>)['title'] as String,
-            _cover(raw),
-            _conditionLabel(raw['item_condition']),
-          ),
-      ]..sort(
-              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      if (items.isNotEmpty) result[row['id'] as String] = items;
-    }
-    return result;
   }
 
   /// public_profiles hides phone numbers and emails.
