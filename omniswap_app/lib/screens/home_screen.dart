@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/post_listing.dart';
+import '../models/trade_match.dart';
 import '../services/profile_service.dart';
+import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
 import '../theme/omni_colors.dart';
 import '../widgets/listing_card.dart';
@@ -25,7 +27,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Listings
   List<PostListing> _myPosts = [];
-  Map<String, List<PostListing>> _matchesByItemId = {};
+
+  /// Matches for each of my posts, keyed by the post's cover item id.
+  Map<String, List<TradeMatch>> _matchesByItemId = {};
   bool _loadingListings = true;
 
   // Signed photo URLs, keyed by storage path.
@@ -36,7 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _searching = false;
   bool _hasSearched = false;
   String _resultsTitle = '';
-  List<PostListing> _results = [];
+  List<TradeMatch> _results = [];
 
   String? _avatarUrl;
 
@@ -80,17 +84,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
-  /// Every unique post that wants one of my items.
-  List<PostListing> get _matchPosts {
-    final seen = <String>{};
-    final out = <PostListing>[];
-    for (final list in _matchesByItemId.values) {
-      for (final post in list) {
-        if (seen.add(post.postId)) out.add(post);
-      }
-    }
-    return out;
-  }
+  /// Every unique match (direct or cyclic) for any of my posts.
+  List<TradeMatch> get _matchPosts => mergeTradeMatches([
+    for (final list in _matchesByItemId.values) ...list,
+  ]);
 
   String? _urlFor(PostListing post) {
     final path = post.coverPath;
@@ -109,32 +106,27 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadListings() async {
     setState(() => _loadingListings = true);
     try {
-      final posts = await _service.fetchMyActivePosts();
+      final mine = await _service.fetchMyActivePosts();
+      final others = await _service.fetchOtherActivePosts();
 
-      // Every item in every post counts, not only each post's cover item.
-      final candidates = await _service.fetchCandidatePosts(
-        {for (final post in posts) ...post.itemKeys},
+      final finder = TradeCycleFinder(
+        posts: [...mine, ...others],
+        userId: _service.currentUserId,
       );
 
-      final matches = <String, List<PostListing>>{};
-      for (final post in posts) {
-        // A post matches when one of its wanted entries is fully covered by
-        // this post's items. A bundle needs every one of its items.
-        matches[post.itemId] = [
-          for (final other in candidates)
-            if (other.wantsCoveredBy(post.itemKeys)) other,
-        ];
-      }
+      final matches = <String, List<TradeMatch>>{
+        for (final post in mine) post.itemId: finder.matchesFor(post),
+      };
 
       if (!mounted) return;
       setState(() {
-        _myPosts = posts;
+        _myPosts = mine;
         _matchesByItemId = matches;
         // Clear the selection if the selected item is no longer listed.
         if (_selectedItem == null) _selectedItemId = null;
       });
 
-      await _signCovers(_matchPosts);
+      await _signCovers(_matchPosts.map((m) => m.post));
     } catch (_) {
       _showMessage('Could not load your listings. Pull down to retry.');
     } finally {
@@ -169,7 +161,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _showMessage('Choose an item you have.');
       return;
     }
-    if (want.isEmpty || normalizeModelKey(want).isEmpty) {
+    final wantKey = normalizeModelKey(want);
+    if (want.isEmpty || wantKey.isEmpty) {
       _showMessage('Type the item you want.');
       return;
     }
@@ -177,18 +170,27 @@ class _HomeScreenState extends State<HomeScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _searching = true);
     try {
-      // Pass every item in the post, so a bundle matches through any of its items.
-      final results = await _service.findDirectTrades(
-        haveModelKeys: item.itemKeys,
-        wantText: want,
+      // Fresh data, so the search never uses an old snapshot.
+      final mine = await _service.fetchMyActivePosts();
+      final others = await _service.fetchOtherActivePosts();
+      final start = mine.firstWhere(
+            (p) => p.postId == item.postId,
+        orElse: () => item,
       );
+
+      final finder = TradeCycleFinder(
+        posts: [...mine, ...others],
+        userId: _service.currentUserId,
+      );
+      final results = finder.searchFor(start, wantKey);
+
       if (!mounted) return;
       setState(() {
         _results = results;
         _resultsTitle = 'Trades for ${item.displayTitle} → $want';
         _hasSearched = true;
       });
-      await _signCovers(results);
+      await _signCovers(results.map((m) => m.post));
     } catch (_) {
       _showMessage('Search failed. Check your connection and try again.');
     } finally {
@@ -232,13 +234,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openSeeAll(String title, List<PostListing> posts) {
+  void _openSeeAll(String title, List<TradeMatch> matches) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => AllListingsScreen(
           title: title,
-          posts: posts,
+          matches: matches,
           urlFor: _urlFor,
           onPostTap: _openPost,
         ),
@@ -301,8 +303,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 12),
                 _CardRow(
-                  posts: _results,
-                  emptyText: 'No direct trades found right now.',
+                  matches: _results,
+                  emptyText: 'No trades or cycles found right now.',
                   loading: false,
                   urlFor: _urlFor,
                   onTap: _openPost,
@@ -316,10 +318,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
               _CardRow(
-                posts: _matchPosts,
+                matches: _matchPosts,
                 emptyText: _myItems.isEmpty
                     ? 'Post an item to see who wants it.'
-                    : 'No matches for your listings yet.',
+                    : 'No trades or cycles for your listings yet.',
                 loading: _loadingListings && _matchPosts.isEmpty,
                 urlFor: _urlFor,
                 onTap: _openPost,
@@ -607,14 +609,14 @@ class _FieldLabel extends StatelessWidget {
 /// A horizontal row of listing cards, with loading and empty states.
 class _CardRow extends StatelessWidget {
   const _CardRow({
-    required this.posts,
+    required this.matches,
     required this.emptyText,
     required this.loading,
     required this.urlFor,
     required this.onTap,
   });
 
-  final List<PostListing> posts;
+  final List<TradeMatch> matches;
   final String emptyText;
   final bool loading;
   final String? Function(PostListing post) urlFor;
@@ -631,7 +633,7 @@ class _CardRow extends StatelessWidget {
         child: Center(child: CircularProgressIndicator(color: kOmniBlue)),
       );
     }
-    if (posts.isEmpty) {
+    if (matches.isEmpty) {
       return _EmptyRow(text: emptyText);
     }
 
@@ -640,13 +642,15 @@ class _CardRow extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         clipBehavior: Clip.none,
-        itemCount: posts.length,
+        itemCount: matches.length,
         separatorBuilder: (_, __) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
-          final post = posts[index];
+          final match = matches[index];
+          final post = match.post;
           return ListingCard(
             post: post,
             imageUrl: urlFor(post),
+            cycleLength: match.cycleLength,
             width: _cardWidth,
             onTap: () => onTap(post),
           );

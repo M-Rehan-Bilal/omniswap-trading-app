@@ -147,6 +147,7 @@ class ListingFrame extends StatelessWidget {
 
 /// A listing card for a post, used on Home and Browse.
 /// Shows the post's cover photo, title, and what the poster wants.
+/// [cycleLength] marks a post that is part of a trade cycle.
 class ListingCard extends StatelessWidget {
   const ListingCard({
     super.key,
@@ -154,6 +155,7 @@ class ListingCard extends StatelessWidget {
     required this.imageUrl,
     required this.onTap,
     this.width,
+    this.cycleLength,
   });
 
   final PostListing post;
@@ -164,6 +166,10 @@ class ListingCard extends StatelessWidget {
 
   /// Fixed width for horizontal rows. Null lets a grid size the card.
   final double? width;
+
+  /// Number of traders in the cycle this post belongs to. Null for a
+  /// direct trade or a plain listing.
+  final int? cycleLength;
 
   /// "wants PS5 + Controller", or "wants iPhone 15 +2".
   String get _wantsLine {
@@ -177,6 +183,8 @@ class ListingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cycle = cycleLength;
+
     return ListingFrame(
       title: post.title,
       subtitle: _wantsLine,
@@ -184,6 +192,9 @@ class ListingCard extends StatelessWidget {
       icon: iconForModel(post.modelName),
       onTap: onTap,
       width: width,
+      topLeft: cycle == null
+          ? null
+          : ListingBadge(label: '$cycle-way cycle', background: kOmniYellow),
     );
   }
 }

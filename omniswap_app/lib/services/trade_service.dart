@@ -16,6 +16,10 @@ class TradeService {
   static const String _imageBucket = 'item-images';
   static const int _signedUrlSeconds = 60 * 60;
 
+  /// Most other users' posts loaded for matching. Cycles are only found
+  /// among the posts that were loaded.
+  static const int otherPostsLimit = 1000;
+
   // item_images is embedded so each post can report its cover photo path.
   static const String _postSelect = 'id, owner_id, accepts_outside_wants, '
       'items(id, title, model_name, model_key, item_condition, '
@@ -44,72 +48,22 @@ class TradeService {
     ];
   }
 
-  /// Direct trades for the selected item: active posts from other users that
-  /// hold an item matching [wantText] and either accept outside wants or
-  /// have a wanted entry fully covered by [haveModelKeys].
-  Future<List<PostListing>> findDirectTrades({
-    required Set<String> haveModelKeys,
-    required String wantText,
-  }) async {
-    final wantKey = normalizeModelKey(wantText);
-    if (wantKey.isEmpty) return [];
-    final me = currentUserId;
-
-    // Step 1: find the posts that hold a matching item.
-    final itemRows = await _client
-        .from('items')
-        .select('post_id')
-        .not('post_id', 'is', null)
-        .neq('owner_id', me)
-        .ilike('model_key', '%$wantKey%')
-        .limit(200);
-
-    final postIds = {
-      for (final row in itemRows) row['post_id'] as String,
-    }.toList();
-    if (postIds.isEmpty) return [];
-
-    // Step 2: load those posts in full, keeping only active ones.
-    final postRows = await _client
+  /// Active posts from other users, newest first, up to [otherPostsLimit].
+  /// Row level security already allows every signed-in user to read these
+  /// posts, their items and their wants.
+  Future<List<PostListing>> fetchOtherActivePosts() async {
+    final rows = await _client
         .from('posts')
         .select(_postSelect)
-        .inFilter('id', postIds)
         .eq('status', 'active')
-        .neq('owner_id', me)
-        .limit(50);
+        .neq('owner_id', currentUserId)
+        .order('created_at', ascending: false)
+        .limit(otherPostsLimit);
 
-    final posts = [
-      for (final row in postRows)
+    return [
+      for (final row in rows as List)
         PostListing.fromRow(row as Map<String, dynamic>),
-    ];
-
-    return posts
-        .where((p) => p.acceptsOutsideWants || p.wantsCoveredBy(haveModelKeys))
-        .toList();
-  }
-
-  /// Active posts from other users that want at least one of [modelKeys].
-  /// A post that wants a bundle appears when any one of its items matches.
-  /// Callers must still check that the whole entry is covered, using
-  /// [PostListing.wantsCoveredBy].
-  Future<List<PostListing>> fetchCandidatePosts(Set<String> modelKeys) async {
-    if (modelKeys.isEmpty) return [];
-
-    final rows = await _client
-        .from('wants')
-        .select('posts!inner($_postSelect)')
-        .inFilter('model_key', modelKeys.toList())
-        .eq('posts.status', 'active')
-        .neq('posts.owner_id', currentUserId);
-
-    // One wanted row per matching item, so the same post can come back twice.
-    final byPostId = <String, PostListing>{};
-    for (final row in rows) {
-      final post =
-      PostListing.fromRow(row['posts'] as Map<String, dynamic>);
-      byPostId.putIfAbsent(post.postId, () => post);
-    }
-    return byPostId.values.toList();
+    ].where((post) => post.items.isNotEmpty).toList();
   }
 
   /// Signs each private photo path. Paths that fail are left out, and the
