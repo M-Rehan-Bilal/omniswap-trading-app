@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'models/post_details.dart';
 import 'screens/add_item_screen.dart';
 import 'screens/browse_screen.dart';
 import 'screens/edit_profile_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/inventory_screen.dart';
-import 'screens/sign_in_screen.dart';
-import 'services/user_service.dart';
-import 'models/post_details.dart';
 import 'screens/make_offer_screen.dart';
 import 'screens/my_offers_screen.dart';
+import 'screens/profile_setup_screen.dart';
+import 'screens/welcome_screen.dart';
+import 'services/user_service.dart';
+import 'theme/app_theme.dart';
 
 /// Lets code outside the widget tree (AuthGate) manage the app's routes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -32,8 +34,7 @@ Future<void> main() async {
   await Supabase.initialize(url: url, anonKey: anonKey);
 
   // Clear the saved login only if the server says it is no longer valid.
-  // If the device is offline or anything else fails, keep the session so
-  // the user is not signed out.
+  // If the device is offline or anything else fails, keep the session.
   final auth = Supabase.instance.client.auth;
   if (auth.currentSession != null) {
     try {
@@ -59,9 +60,7 @@ class OmniSwapApp extends StatelessWidget {
       title: 'OmniSwap',
       debugShowCheckedModeBanner: false,
       navigatorKey: appNavigatorKey,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.teal,
-        useMaterial3: true,
+      theme: AppTheme.light.copyWith(
         pageTransitionsTheme: const PageTransitionsTheme(
           builders: {
             TargetPlatform.android: FadeOnlyPageTransitionsBuilder(),
@@ -88,14 +87,10 @@ bool _isAuthCallback(String? name) {
 /// Maps every named route to a screen. Routes whose screens are not built
 /// yet get a placeholder, so tapping them never crashes the app.
 Route<dynamic> _onGenerateRoute(RouteSettings settings) {
-  // Remove this line once the sign-in flow works.
-  debugPrint('onGenerateRoute name: ${settings.name}');
-
   final Widget page;
 
   if (_isAuthCallback(settings.name)) {
-    // Returning from Google sign-in. AuthGate checks the session and
-    // shows Home or the sign-in form, and then removes itself.
+    // Returning from Google sign-in. AuthGate decides what to show.
     page = const AuthGate();
   } else {
     switch (settings.name) {
@@ -126,17 +121,13 @@ Route<dynamic> _onGenerateRoute(RouteSettings settings) {
     }
   }
 
-  return MaterialPageRoute(
-    settings: settings,
-    builder: (_) => page,
-  );
+  return MaterialPageRoute(settings: settings, builder: (_) => page);
 }
 
-/// Decides between the sign-in screen and Home.
-///
-/// Home is shown only when the user is signed in AND has a row in `users`.
-/// Screens are swapped here instead of pushed, so this widget stays alive
-/// and keeps listening for auth changes (such as sign-out).
+/// Chooses the screen from the session and the profile:
+///   no session           -> WelcomeScreen (Google sign-in)
+///   session, no profile  -> ProfileSetupScreen
+///   session and profile  -> HomeScreen
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -146,24 +137,26 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   final UserService _users = UserService();
+  StreamSubscription<AuthState>? _authSub;
 
-  /// null = not known yet, true = profile exists, false = show sign-in.
+  /// The signed-in user, or null when signed out.
+  User? _user;
+
+  /// null = not known yet, true = profile exists, false = needs setup.
   bool? _hasProfile;
 
-  /// True when the first check failed and nothing is known yet.
+  /// True when the first check failed and there is no answer yet.
   bool _checkFailed = false;
 
   /// Lets a late, older check be ignored.
   int _checkCount = 0;
 
-  StreamSubscription<AuthState>? _authSub;
-
   @override
   void initState() {
     super.initState();
+    _user = Supabase.instance.client.auth.currentUser;
     _checkProfile();
-    _authSub = Supabase.instance.client.auth.onAuthStateChange
-        .listen((_) => _checkProfile());
+    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen(_onAuthChanged);
   }
 
   @override
@@ -172,8 +165,25 @@ class _AuthGateState extends State<AuthGate> {
     super.dispose();
   }
 
+  void _onAuthChanged(AuthState data) {
+    if (!mounted) return;
+    final user = data.session?.user;
+
+    // A different user (or sign-out) means the old profile answer is stale.
+    if (user?.id != _user?.id) {
+      setState(() {
+        _user = user;
+        _hasProfile = null;
+        _checkFailed = false;
+      });
+    }
+    _checkProfile();
+  }
+
   Future<void> _checkProfile() async {
     final check = ++_checkCount;
+    if (_user == null) return; // Signed out: the welcome screen is shown.
+
     bool? result;
     try {
       result = await _users.hasProfile();
@@ -192,8 +202,8 @@ class _AuthGateState extends State<AuthGate> {
       }
     });
 
-    // If this AuthGate was pushed by the sign-in redirect, remove it so
-    // the root AuthGate (which now shows Home) is visible again.
+    // If this AuthGate was pushed by the sign-in redirect, remove the extra
+    // routes so the root AuthGate (now showing Home) is visible.
     if (result == true) {
       appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
     }
@@ -201,8 +211,9 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   Widget build(BuildContext context) {
-    final hasProfile = _hasProfile;
+    if (_user == null) return const WelcomeScreen();
 
+    final hasProfile = _hasProfile;
     if (hasProfile == null) {
       if (_checkFailed) {
         return _CheckFailed(
@@ -216,7 +227,7 @@ class _AuthGateState extends State<AuthGate> {
     }
 
     if (hasProfile) return const HomeScreen();
-    return SignInScreen(onProfileSaved: _checkProfile);
+    return ProfileSetupScreen(onSaved: _checkProfile);
   }
 }
 
@@ -250,7 +261,7 @@ class _CheckFailed extends StatelessWidget {
     return Scaffold(
       body: Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -258,7 +269,7 @@ class _CheckFailed extends StatelessWidget {
                 'Could not check your account. Check your connection.',
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               FilledButton(onPressed: onRetry, child: const Text('Retry')),
             ],
           ),
@@ -269,8 +280,6 @@ class _CheckFailed extends StatelessWidget {
 }
 
 /// Fades pages in and out without sliding them.
-/// Because this does not extend the platform's Cupertino transition,
-/// the iOS edge-swipe drag is also disabled.
 class FadeOnlyPageTransitionsBuilder extends PageTransitionsBuilder {
   const FadeOnlyPageTransitionsBuilder();
 
