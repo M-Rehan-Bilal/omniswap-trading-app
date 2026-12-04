@@ -39,7 +39,9 @@ abstract final class AppTheme {
 
   static final ColorScheme _darkScheme = ColorScheme.dark(
     primary: AppColors.darkPrimary,
-    onPrimary: AppColors.white,
+    // The light blue needs dark text. White on it is only about 3:1.
+    // Buttons, snack bars and the header all read from this pair.
+    onPrimary: AppColors.darkBackground,
     primaryContainer: AppColors.darkPrimaryContainer,
     onPrimaryContainer: AppColors.darkPrimary,
     secondary: AppColors.yellow,
@@ -62,10 +64,13 @@ abstract final class AppTheme {
   );
 
   static ThemeData _build(ColorScheme scheme, AppSemanticColors semantic) {
-    final textTheme = AppTextStyles.build(
-      ThemeData(useMaterial3: true).textTheme,
-      scheme,
-    );
+    // The base text theme must match the brightness. Material's default
+    // is the light one, with black text.
+    final baseText = ThemeData(
+      useMaterial3: true,
+      brightness: scheme.brightness,
+    ).textTheme;
+    final textTheme = AppTextStyles.build(baseText, scheme);
 
     final buttonShape =
     RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg));
@@ -76,6 +81,8 @@ abstract final class AppTheme {
       brightness: scheme.brightness,
       colorScheme: scheme,
       textTheme: textTheme,
+      primaryTextTheme: textTheme,
+      iconTheme: IconThemeData(color: scheme.onSurface),
       // The page background. In light mode it equals surfaceContainerLow.
       scaffoldBackgroundColor: scheme.surfaceContainerLow,
       dividerTheme: DividerThemeData(
@@ -98,18 +105,22 @@ abstract final class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: scheme.secondary,
           foregroundColor: scheme.onSecondary,
-          disabledBackgroundColor: scheme.secondary.withValues(alpha: 0.45),
-          disabledForegroundColor: scheme.onSecondary.withValues(alpha: 0.5),
+          // Disabled buttons go neutral grey. Faded yellow with faded text
+          // looks muddy in dark mode.
+          disabledBackgroundColor: scheme.surfaceContainerHighest,
+          disabledForegroundColor: scheme.onSurfaceVariant,
           elevation: 0,
           minimumSize: buttonMinSize,
           shape: buttonShape,
         ),
       ),
-      // Brand action: blue with white text.
+      // Brand action: blue with on-primary text.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
+          disabledBackgroundColor: scheme.surfaceContainerHighest,
+          disabledForegroundColor: scheme.onSurfaceVariant,
           minimumSize: buttonMinSize,
           shape: buttonShape,
         ),
@@ -142,6 +153,8 @@ abstract final class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
+        titleTextStyle: textTheme.headlineSmall,
+        contentTextStyle: textTheme.bodyMedium,
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surface,

@@ -11,6 +11,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     required this.successContainer,
     required this.photoPlaceholderStart,
     required this.photoPlaceholderEnd,
+    required this.photoPlaceholderIcon,
+    required this.onMedia,
   });
 
   static const AppSemanticColors light = AppSemanticColors(
@@ -18,14 +20,19 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     successContainer: AppColors.successContainer,
     photoPlaceholderStart: AppColors.blueSoft,
     photoPlaceholderEnd: AppColors.gold,
+    photoPlaceholderIcon: AppColors.ink,
+    onMedia: AppColors.white,
   );
 
   static const AppSemanticColors dark = AppSemanticColors(
     success: AppColors.darkSuccess,
     successContainer: AppColors.darkSuccessContainer,
-    // Placeholder photos stay bright in both modes, so the white icon reads.
+    // Placeholders stay bright in both modes, so the dark icon reads on them.
     photoPlaceholderStart: AppColors.blueSoft,
     photoPlaceholderEnd: AppColors.gold,
+    photoPlaceholderIcon: AppColors.ink,
+    // Photos and dark scrims look the same in both modes, so this stays white.
+    onMedia: AppColors.white,
   );
 
   final Color success;
@@ -33,12 +40,21 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   final Color photoPlaceholderStart;
   final Color photoPlaceholderEnd;
 
+  /// Icon drawn on the gradient placeholder shown when a photo is missing.
+  final Color photoPlaceholderIcon;
+
+  /// Text and icons drawn over photos or dark scrims (photo viewer,
+  /// upload overlay). Never use onPrimary there, because it changes by mode.
+  final Color onMedia;
+
   @override
   AppSemanticColors copyWith({
     Color? success,
     Color? successContainer,
     Color? photoPlaceholderStart,
     Color? photoPlaceholderEnd,
+    Color? photoPlaceholderIcon,
+    Color? onMedia,
   }) {
     return AppSemanticColors(
       success: success ?? this.success,
@@ -46,6 +62,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       photoPlaceholderStart:
       photoPlaceholderStart ?? this.photoPlaceholderStart,
       photoPlaceholderEnd: photoPlaceholderEnd ?? this.photoPlaceholderEnd,
+      photoPlaceholderIcon: photoPlaceholderIcon ?? this.photoPlaceholderIcon,
+      onMedia: onMedia ?? this.onMedia,
     );
   }
 
@@ -63,6 +81,9 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       Color.lerp(photoPlaceholderStart, other.photoPlaceholderStart, t)!,
       photoPlaceholderEnd:
       Color.lerp(photoPlaceholderEnd, other.photoPlaceholderEnd, t)!,
+      photoPlaceholderIcon:
+      Color.lerp(photoPlaceholderIcon, other.photoPlaceholderIcon, t)!,
+      onMedia: Color.lerp(onMedia, other.onMedia, t)!,
     );
   }
 }

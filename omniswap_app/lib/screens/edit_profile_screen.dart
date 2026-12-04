@@ -412,7 +412,7 @@ class _AvatarPicker extends StatelessWidget {
                 child: Center(
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
-                    color: colors.onPrimary,
+                    color: context.semantic.onMedia,
                   ),
                 ),
               ),

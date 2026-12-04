@@ -68,6 +68,9 @@ class OmniSwapApp extends StatelessWidget {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: ThemeController.instance.mode,
+        // Switch instantly. A blended transition rebuilds every widget on
+        // each frame, which is what made the change feel slow.
+        themeAnimationDuration: Duration.zero,
         home: const AuthGate(),
         onGenerateRoute: _onGenerateRoute,
       ),

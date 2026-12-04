@@ -4,7 +4,8 @@ import '../../models/item_condition.dart';
 import '../../theme/theme.dart';
 
 /// Single choice from the item conditions. The selected chip uses the
-/// yellow accent. Pass a null [onChanged] to disable the picker.
+/// yellow accent, with the paired on-secondary text. Pass a null
+/// [onChanged] to disable the picker.
 class ConditionPicker extends StatelessWidget {
   const ConditionPicker({
     super.key,
@@ -25,25 +26,35 @@ class ConditionPicker extends StatelessWidget {
       runSpacing: AppSpacing.sm,
       children: [
         for (final condition in ItemCondition.values)
-          ChoiceChip(
-            label: Text(condition.label),
-            selected: value == condition,
-            onSelected: onChanged == null
-                ? null
-                : (_) => onChanged?.call(condition),
-            showCheckmark: false,
-            selectedColor: colors.secondary,
-            backgroundColor: colors.surface,
-            side: BorderSide(
-              color: value == condition ? colors.secondary : colors.outline,
-            ),
-            labelStyle: texts.bodyMedium?.copyWith(
-              color: colors.onSurface,
-              fontWeight:
-              value == condition ? FontWeight.w700 : FontWeight.w400,
-            ),
-          ),
+          _buildChip(condition, colors, texts),
       ],
+    );
+  }
+
+  Widget _buildChip(
+      ItemCondition condition,
+      ColorScheme colors,
+      TextTheme texts,
+      ) {
+    final selected = value == condition;
+
+    return ChoiceChip(
+      label: Text(condition.label),
+      selected: selected,
+      onSelected:
+      onChanged == null ? null : (_) => onChanged?.call(condition),
+      showCheckmark: false,
+      selectedColor: colors.secondary,
+      backgroundColor: colors.surface,
+      side: BorderSide(
+        color: selected ? colors.secondary : colors.outline,
+      ),
+      // Selected text uses onSecondary (dark ink in both modes), so it
+      // stays readable on the yellow fill.
+      labelStyle: texts.bodyMedium?.copyWith(
+        color: selected ? colors.onSecondary : colors.onSurface,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+      ),
     );
   }
 }
