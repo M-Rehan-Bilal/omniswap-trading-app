@@ -10,6 +10,8 @@ import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/profile/profile_widgets.dart';
+import '../services/account_service.dart';
+import '../widgets/profile/account_section.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key, this.service});
@@ -26,6 +28,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _picker = ImagePicker();
   final _form = ProfileFormController();
   late final ProfileService _service;
+
+  final _account = AccountService();
+  bool _loggingOut = false;
+
+  /// Set when the screen is closing because the user logged out or deleted
+  /// the account. Stops the unsaved-changes prompt from appearing.
+  bool _leaving = false;
 
   UserProfile? _profile;
   bool _loading = true;
@@ -203,6 +212,46 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   // ---------------------------------------------------------------------------
+  // Account
+  // ---------------------------------------------------------------------------
+
+  /// Goes back to the first screen. Once the session ends, AuthGate shows
+  /// the welcome screen there.
+  void _leaveToRoot(String message) {
+    _leaving = true;
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _logOut() async {
+    if (_loggingOut) return;
+
+    final confirmed = await showLogOutSheet(
+      context,
+      hasUnsavedChanges: _isDirty,
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _loggingOut = true);
+    try {
+      await _account.logOut();
+      if (mounted) _leaveToRoot('You have been logged out.');
+    } catch (_) {
+      _showMessage('Could not log out. Please try again.');
+    } finally {
+      if (mounted) setState(() => _loggingOut = false);
+    }
+  }
+
+  Future<void> _openDelete() async {
+    final deleted = await showDeleteAccountSheet(context, _account);
+    if (deleted == true && mounted) {
+      _leaveToRoot('Your account has been deleted.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
 
@@ -211,7 +260,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
+        if (didPop || _leaving) return;
         if (_isDirty) {
           final discard = await _confirmDiscard();
           if (!discard || !mounted) return;
@@ -273,6 +322,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 enabled: !_saving,
                 email: profile.email,
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.xxl,
+            ),
+            child: AccountSection(
+              busy: _loggingOut,
+              onLogOut: _logOut,
+              onDelete: _openDelete,
             ),
           ),
         ],
