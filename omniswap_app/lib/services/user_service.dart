@@ -6,8 +6,35 @@ class SessionExpiredException implements Exception {
   String toString() => 'Your Google session has expired. Tap Add Gmail again.';
 }
 
+/// An error the user can read. The message is shown as-is.
+class UserException implements Exception {
+  const UserException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class UserService {
   final SupabaseClient _client = Supabase.instance.client;
+
+  /// The name suggested from the Google account: the full name, or the
+  /// part of the email before the @ if no name is available.
+  static String suggestedDisplayName(User user) {
+    final meta = user.userMetadata ?? const <String, dynamic>{};
+    final fullName =
+    (meta['full_name'] ?? meta['name'] ?? '').toString().trim();
+    if (fullName.isNotEmpty) return fullName;
+    return (user.email ?? '').split('@').first;
+  }
+
+  /// The Google profile photo, or null if there is none.
+  static String? suggestedAvatarUrl(User user) {
+    final meta = user.userMetadata ?? const <String, dynamic>{};
+    final url = meta['avatar_url'] ?? meta['picture'];
+    return url is String && url.isNotEmpty ? url : null;
+  }
 
   /// True if the logged-in user already has a row in `users`.
   Future<bool> hasProfile() async {
@@ -24,21 +51,16 @@ class UserService {
 
   /// Creates or updates the logged-in user's profile.
   /// [whatsappNumber] must be in international format, e.g. +923001234567.
-  /// [country], [city] and [area] are required, and each must be 1 to 100 characters.
   Future<void> saveProfile({
+    required String displayName,
     required String whatsappNumber,
     required String country,
     required String city,
     required String area,
   }) async {
     final user = await _confirmedUser();
-
-    final meta = user.userMetadata ?? {};
-    final email = user.email!;
-    final fullName = (meta['full_name'] ?? meta['name'] ?? '').toString().trim();
-    final displayName = fullName.isNotEmpty ? fullName : email.split('@').first;
-    final avatarUrl = meta['avatar_url'] ?? meta['picture'];
-
+    final meta = user.userMetadata ?? const <String, dynamic>{};
+    final name = displayName.trim();
     final location = {
       'country': country.trim(),
       'city': city.trim(),
@@ -53,19 +75,18 @@ class UserService {
           .maybeSingle();
 
       if (existing == null) {
-        // First time: insert the full row.
         await _client.from('users').insert({
           'id': user.id,
-          'google_subject': (meta['sub'] ?? user.id) as String,
-          'email': email,
-          'display_name': displayName,
-          'avatar_url': avatarUrl,
+          'google_subject': (meta['sub'] ?? user.id).toString(),
+          'email': user.email ?? '',
+          'display_name': name,
+          'avatar_url': suggestedAvatarUrl(user),
           'whatsapp_number': whatsappNumber,
           ...location,
         });
       } else {
-        // Row exists: update only the columns the policies allow.
         await _client.from('users').update({
+          'display_name': name,
           'whatsapp_number': whatsappNumber,
           ...location,
         }).eq('id', user.id);
@@ -80,12 +101,18 @@ class UserService {
         throw SessionExpiredException();
       }
       if (e.code == '23505') {
-        throw Exception('This WhatsApp number is already registered.');
+        throw const UserException(
+          'This WhatsApp number is already registered.',
+        );
       }
       if (e.code == '23514') {
-        throw Exception('Please check your country, city and area.');
+        throw const UserException(
+          'Please check your name, country, city and area.',
+        );
       }
-      throw Exception('Could not save your profile. Please try again.');
+      throw const UserException(
+        'Could not save your profile. Please try again.',
+      );
     }
   }
 

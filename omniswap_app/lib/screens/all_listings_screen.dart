@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../models/post_listing.dart';
+import '../models/trade_match.dart';
 import '../theme/omni_colors.dart';
 import '../widgets/listing_card.dart';
 
-/// Full list for one home section ("Matches for you", "Offers for you").
+/// Full list for one home section ("Matches for you").
 class AllListingsScreen extends StatelessWidget {
   const AllListingsScreen({
     super.key,
     required this.title,
-    required this.posts,
+    required this.matches,
     required this.urlFor,
     required this.onPostTap,
   });
 
   final String title;
-  final List<PostListing> posts;
+  final List<TradeMatch> matches;
 
   /// Looks up the signed URL for a post's cover photo.
   final String? Function(PostListing post) urlFor;
@@ -35,7 +36,7 @@ class AllListingsScreen extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
         ),
       ),
-      body: posts.isEmpty
+      body: matches.isEmpty
           ? const _NothingHere()
           : CustomScrollView(
         slivers: [
@@ -43,7 +44,8 @@ class AllListingsScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
             sliver: SliverToBoxAdapter(
               child: Text(
-                '${posts.length} ${posts.length == 1 ? 'listing' : 'listings'}',
+                '${matches.length} '
+                    '${matches.length == 1 ? 'listing' : 'listings'}',
                 style: const TextStyle(
                   color: kOmniMuted,
                   fontSize: 13,
@@ -62,12 +64,14 @@ class AllListingsScreen extends StatelessWidget {
                 crossAxisSpacing: 12,
                 childAspectRatio: 0.78,
               ),
-              itemCount: posts.length,
+              itemCount: matches.length,
               itemBuilder: (context, index) {
-                final post = posts[index];
+                final match = matches[index];
+                final post = match.post;
                 return ListingCard(
                   post: post,
                   imageUrl: urlFor(post),
+                  cycleLength: match.cycleLength,
                   onTap: () => onPostTap(post),
                 );
               },
