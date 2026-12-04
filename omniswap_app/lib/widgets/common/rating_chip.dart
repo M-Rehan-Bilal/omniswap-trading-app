@@ -12,6 +12,7 @@ class RatingChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final ink = colors.onSecondaryContainer;
 
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -25,11 +26,11 @@ class RatingChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.star_rounded, size: 16, color: colors.primary),
+          Icon(Icons.star_rounded, size: 16, color: ink),
           const SizedBox(width: AppSpacing.xs),
           Text(
             rating.toStringAsFixed(decimals),
-            style: context.texts.labelLarge?.copyWith(color: colors.primary),
+            style: context.texts.labelLarge?.copyWith(color: ink),
           ),
         ],
       ),

@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 
-import '../models/offer_summary.dart';
 import '../models/post_details.dart';
+import '../models/post_offer.dart';
 import '../services/offers_service.dart';
 import '../services/post_details_service.dart';
+import '../services/post_offers_service.dart';
 import '../services/post_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/contact_section.dart';
+import '../widgets/post_offers_section.dart';
 import 'item_detail_screen.dart';
 import 'make_offer_screen.dart';
 import 'offer_details_screen.dart';
+import 'offer_item_detail_screen.dart';
 
-/// The post page: a summary of the whole post. Tapping an item opens that
-/// item's own page. Offers on the post are listed below the wants.
+/// The post page: a summary of the whole post, what it wants, and every
+/// offer made on it. Tapping an item opens that item's own page.
 class PostDetailsScreen extends StatefulWidget {
   const PostDetailsScreen({super.key, required this.postId});
 
@@ -27,13 +30,14 @@ class PostDetailsScreen extends StatefulWidget {
 class _PostDetailsScreenState extends State<PostDetailsScreen> {
   final PostDetailsService _service = PostDetailsService();
   final PostService _postService = PostService();
+  final PostOffersService _offersReader = PostOffersService();
   final OffersService _offersService = OffersService();
 
   PostDetails? _post;
 
-  /// Pending and accepted offers on this post. The owner sees all of them,
-  /// and anyone else sees only the offers they made.
-  List<OfferSummary> _offers = [];
+  /// Pending offers on this post. Everyone who can see the post sees them.
+  List<PostOffer> _offers = [];
+  bool _offersFailed = false;
 
   bool _loading = true;
   bool _removing = false;
@@ -48,18 +52,23 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _load({bool showSpinner = true}) async {
+    if (showSpinner) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final post = await _service.fetchPost(widget.postId);
       final offers = await _fetchOffers();
       if (!mounted) return;
       setState(() {
         _post = post;
-        _offers = offers;
+        _error = null;
+        _offersFailed = offers == null;
+        // On failure, keep the list already on screen.
+        if (offers != null) _offers = offers;
       });
     } catch (_) {
       if (!mounted) return;
@@ -69,21 +78,23 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     }
   }
 
-  /// Offers are secondary, so a failure here leaves the list empty
-  /// instead of hiding the whole post.
-  Future<List<OfferSummary>> _fetchOffers() async {
+  /// Offers are secondary. A failure returns null, so the post still shows.
+  Future<List<PostOffer>?> _fetchOffers() async {
     try {
-      return await _offersService.fetchOffersForPost(widget.postId);
+      return await _offersReader.fetchOffersForPost(widget.postId);
     } catch (e) {
       debugPrint('Post offers load failed: $e');
-      return const [];
+      return null;
     }
   }
 
   Future<void> _reloadOffers() async {
     final offers = await _fetchOffers();
     if (!mounted) return;
-    setState(() => _offers = offers);
+    setState(() {
+      _offersFailed = offers == null;
+      if (offers != null) _offers = offers;
+    });
   }
 
   bool get _isOwner {
@@ -107,18 +118,40 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     );
   }
 
-  /// Opens one offer. If it was declined or cancelled there, reload the list.
-  Future<void> _openOffer(OfferSummary offer) async {
+  /// Opens the owner's review screen, or the user's own offer, where it can
+  /// be accepted, declined or cancelled. Other people's offers are not
+  /// opened this way, because only the two parties may change them.
+  Future<void> _manageOffer(PostOffer offer) async {
+    final post = _post;
+    if (post == null) return;
+
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => OfferDetailsScreen(
-          offer: offer,
+          offer: offer.toSummary(post: post),
           service: _offersService,
         ),
       ),
     );
-    if (changed == true) await _reloadOffers();
+    // Reload the post too. An accepted offer closes it.
+    if (changed == true) await _load(showSpinner: false);
+  }
+
+  /// Opens one item of an offer. Anyone who can see the post can read it.
+  void _openOfferItem(PostOffer offer, int index) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OfferItemDetailScreen(
+          items: offer.items,
+          initialIndex: index,
+          subtitle: offer.isMine
+              ? 'Your offer'
+              : 'Offered by ${offer.offerer.name}',
+        ),
+      ),
+    );
   }
 
   /// Owner only. Asks first, then removes the post and goes back.
@@ -181,7 +214,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return ErrorState(message: _error!, onRetry: _load);
+      return ErrorState(message: _error!, onRetry: () => _load());
     }
     if (post == null) {
       return const Center(
@@ -194,52 +227,66 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
 
     final count = post.items.length;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isOwner) ...[
-            const InfoBanner(
-              icon: Icons.visibility_outlined,
-              message: 'This is your post. This is how other traders see it.',
-              highlighted: true,
+    return RefreshIndicator(
+      onRefresh: () => _load(showSpinner: false),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (isOwner) ...[
+              const InfoBanner(
+                icon: Icons.visibility_outlined,
+                message:
+                'This is your post. This is how other traders see it.',
+                highlighted: true,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
+            _CoverCarousel(
+              items: post.items,
+              onTap: (index) => _openItem(post, index),
+              onPageChanged: (index) => setState(() => _coverIndex = index),
             ),
             const SizedBox(height: AppSpacing.lg),
-          ],
-          _CoverCarousel(
-            items: post.items,
-            onTap: (index) => _openItem(post, index),
-            onPageChanged: (index) => setState(() => _coverIndex = index),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(post.titleFor(_coverIndex), style: context.texts.headlineMedium),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '$count ${count == 1 ? 'item' : 'items'} · ${post.conditionSummary}',
-            style: context.texts.bodyMedium
-                ?.copyWith(color: context.colors.onSurfaceVariant),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _SellerCard(owner: post.owner, showContact: !isOwner),
-          const SizedBox(height: AppSpacing.xl),
-          SectionLabel(post.isBundle ? 'In this bundle' : 'Item'),
-          const SizedBox(height: AppSpacing.sm),
-          for (var i = 0; i < count; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: _BundleItemRow(
-                item: post.items[i],
-                onTap: () => _openItem(post, i),
-              ),
+            Text(post.titleFor(_coverIndex),
+                style: context.texts.headlineMedium),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '$count ${count == 1 ? 'item' : 'items'} · '
+                  '${post.conditionSummary}',
+              style: context.texts.bodyMedium
+                  ?.copyWith(color: context.colors.onSurfaceVariant),
             ),
-          const SizedBox(height: AppSpacing.lg),
-          const SectionLabel('Wants in return'),
-          const SizedBox(height: AppSpacing.sm),
-          _buildWants(post),
-          const SizedBox(height: AppSpacing.xl),
-          _buildOffers(isOwner),
-        ],
+            const SizedBox(height: AppSpacing.lg),
+            _SellerCard(owner: post.owner, showContact: !isOwner),
+            const SizedBox(height: AppSpacing.xl),
+            SectionLabel(post.isBundle ? 'In this bundle' : 'Item'),
+            const SizedBox(height: AppSpacing.sm),
+            for (var i = 0; i < count; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: _BundleItemRow(
+                  item: post.items[i],
+                  onTap: () => _openItem(post, i),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.lg),
+            const SectionLabel('Wants in return'),
+            const SizedBox(height: AppSpacing.sm),
+            _buildWants(post),
+            const SizedBox(height: AppSpacing.xl),
+            PostOffersSection(
+              offers: _offers,
+              isOwner: isOwner,
+              failed: _offersFailed,
+              onRetry: () => _reloadOffers(),
+              onManage: _manageOffer,
+              onOpenItem: _openOfferItem,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -269,37 +316,11 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               Icon(Icons.info_outline_rounded,
                   size: 16, color: context.colors.onSurfaceVariant),
               const SizedBox(width: AppSpacing.xs),
-              Text('Also open to other offers', style: context.texts.bodySmall),
+              Text('Also open to other offers',
+                  style: context.texts.bodySmall),
             ],
           ),
         ],
-      ],
-    );
-  }
-
-  /// The offers on this post. The owner sees every offer made to it.
-  /// Anyone else sees only the offers they made.
-  Widget _buildOffers(bool isOwner) {
-    final count = _offers.length;
-    final heading = isOwner ? 'Offers ($count)' : 'Your offers ($count)';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionLabel(heading),
-        const SizedBox(height: AppSpacing.sm),
-        if (_offers.isEmpty)
-          InfoBanner(
-            icon: Icons.inbox_outlined,
-            message: isOwner
-                ? 'No offers on this post yet.'
-                : "You haven't made an offer on this post.",
-          ),
-        for (final offer in _offers)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: _OfferCard(offer: offer, onTap: () => _openOffer(offer)),
-          ),
       ],
     );
   }
@@ -524,7 +545,7 @@ class _ContactBlock extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// Rows, labels and offers
+// Rows and the owner's bar
 // -----------------------------------------------------------------------------
 
 /// One item in the post: cover, title, condition, photo count.
@@ -578,125 +599,6 @@ class _BundleItemRow extends StatelessWidget {
           Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
         ],
       ),
-    );
-  }
-}
-
-/// One offer on this post: who it is with, status, and up to three items.
-class _OfferCard extends StatelessWidget {
-  const _OfferCard({required this.offer, required this.onTap});
-
-  final OfferSummary offer;
-  final VoidCallback onTap;
-
-  /// Items shown in full. Any more are counted in a line below.
-  static const int _maxRows = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final texts = context.texts;
-    final shown = offer.offered.take(_maxRows).toList();
-    final hidden = offer.offered.length - shown.length;
-    final who = offer.isSent
-        ? 'Your offer to ${offer.otherName}'
-        : 'From ${offer.otherName}';
-
-    return AppCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  who,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: texts.titleSmall,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              OfferStatusChip(offer.status),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text('Sent ${offer.createdLabel}', style: texts.bodySmall),
-          const SizedBox(height: AppSpacing.md),
-          if (offer.offered.isEmpty)
-            Text(
-              'These items are no longer available.',
-              style: texts.bodySmall,
-            ),
-          if (offer.offered.isNotEmpty) ...[
-            for (final entry in shown)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: _OfferedItemLine(entry: entry),
-              ),
-            if (hidden > 0)
-              Text(
-                '+ $hidden more ${hidden == 1 ? 'item' : 'items'}',
-                style: texts.bodySmall,
-              ),
-          ],
-          const SizedBox(height: AppSpacing.xs),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              'View offer',
-              style: texts.labelMedium
-                  ?.copyWith(color: context.colors.primary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One offered item: photo, title and condition.
-class _OfferedItemLine extends StatelessWidget {
-  const _OfferedItemLine({required this.entry});
-
-  final OfferEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final texts = context.texts;
-    final condition = entry.conditionLabel;
-
-    return Row(
-      children: [
-        SizedBox(
-          width: 44,
-          height: 44,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            child: ItemPhoto(url: entry.url, iconSize: 18),
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                entry.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: texts.titleSmall,
-              ),
-              if (condition != null) ...[
-                const SizedBox(height: 2),
-                Text(condition, style: texts.bodySmall),
-              ],
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

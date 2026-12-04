@@ -32,15 +32,17 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final titleStyle = context.texts.titleLarge?.copyWith(color: colors.onPrimary);
+    // Photos sit on a dark scrim in both modes, so use the on-media colour.
+    final media = context.semantic.onMedia;
 
     return Scaffold(
       backgroundColor: colors.scrim,
       appBar: AppBar(
         backgroundColor: colors.scrim,
-        foregroundColor: colors.onPrimary,
+        foregroundColor: media,
+        iconTheme: IconThemeData(color: media),
         centerTitle: true,
-        titleTextStyle: titleStyle,
+        titleTextStyle: context.texts.titleLarge?.copyWith(color: media),
         title: Text('${_index + 1}/${widget.urls.length}'),
       ),
       body: PageView.builder(
@@ -56,12 +58,12 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
             loadingBuilder: (context, child, progress) => progress == null
                 ? child
                 : Center(
-              child: CircularProgressIndicator(color: colors.onPrimary),
+              child: CircularProgressIndicator(color: media),
             ),
             errorBuilder: (_, __, ___) => Center(
               child: Icon(
                 Icons.broken_image_outlined,
-                color: colors.onPrimary.withValues(alpha: 0.5),
+                color: media.withValues(alpha: 0.5),
                 size: 48,
               ),
             ),

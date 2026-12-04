@@ -262,7 +262,11 @@ class _PhotoArea extends StatelessWidget {
   final IconData icon;
 
   Widget _placeholder(BuildContext context) => Center(
-    child: Icon(icon, size: 44, color: context.colors.onPrimary),
+    child: Icon(
+      icon,
+      size: 44,
+      color: context.semantic.photoPlaceholderIcon,
+    ),
   );
 
   @override
