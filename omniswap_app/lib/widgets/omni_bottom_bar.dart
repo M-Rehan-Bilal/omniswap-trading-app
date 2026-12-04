@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../screens/home_screen.dart'; // kOmniInk, kOmniMuted
+import '../theme/theme.dart';
 
 enum OmniTab { home, browse, inventory, trades }
 
-/// Bottom navigation shared by the main screens.
-/// The yellow + button is a docked FloatingActionButton, so each screen
-/// sets it on its own Scaffold.
+/// Bottom navigation shared by the main screens. The yellow + button is a
+/// docked FloatingActionButton, so each screen sets it on its own Scaffold.
 class OmniBottomBar extends StatelessWidget {
   const OmniBottomBar({
     super.key,
@@ -25,31 +24,30 @@ class OmniBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return BottomAppBar(
       shape: notched ? const CircularNotchedRectangle() : null,
-      notchMargin: notched ? 8 : 0,
-      color: Colors.white,
+      notchMargin: notched ? AppSpacing.sm : 0,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
-          _OmniNavItem(
+          _NavItem(
             icon: Icons.home_rounded,
             label: 'Home',
             isSelected: selected == OmniTab.home,
             onTap: () => onSelect(OmniTab.home),
           ),
-          _OmniNavItem(
+          _NavItem(
             icon: Icons.grid_view_rounded,
             label: 'Browse',
             isSelected: selected == OmniTab.browse,
             onTap: () => onSelect(OmniTab.browse),
           ),
-          const SizedBox(width: 56), // space in the middle, kept for the FAB
-          _OmniNavItem(
+          if (notched) const SizedBox(width: 56), // room for the docked FAB
+          _NavItem(
             icon: Icons.shopping_cart_outlined,
             label: 'Inventory',
             isSelected: selected == OmniTab.inventory,
             onTap: () => onSelect(OmniTab.inventory),
           ),
-          _OmniNavItem(
+          _NavItem(
             icon: Icons.swap_horiz_rounded,
             label: 'Trades',
             isSelected: selected == OmniTab.trades,
@@ -61,8 +59,8 @@ class OmniBottomBar extends StatelessWidget {
   }
 }
 
-class _OmniNavItem extends StatelessWidget {
-  const _OmniNavItem({
+class _NavItem extends StatelessWidget {
+  const _NavItem({
     required this.icon,
     required this.label,
     required this.isSelected,
@@ -76,10 +74,11 @@ class _OmniNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isSelected ? kOmniInk : kOmniMuted;
+    final colors = context.colors;
+    final color = isSelected ? colors.onSurface : colors.onSurfaceVariant;
 
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadius.md),
       onTap: onTap,
       child: SizedBox(
         width: 64,
@@ -91,10 +90,9 @@ class _OmniNavItem extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               label,
-              style: TextStyle(
-                fontSize: 11,
+              style: context.texts.labelMedium?.copyWith(
                 color: color,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ],

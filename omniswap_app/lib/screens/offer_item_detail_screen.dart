@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../models/post_details.dart';
-import '../theme/omni_colors.dart';
-import '../widgets/detail_widgets.dart' show ConditionChip, PageDots, SectionLabel;
-import '../widgets/item_photo.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/photo_viewer_screen.dart';
 
-/// The full page of one item in an offer. It looks like the item page of a
+/// The full page of one item in an offer. It matches the item page of a
 /// post, so an item reads the same everywhere in the app.
 ///
 /// When [items] has more than one entry (the other side of the trade), the
@@ -63,90 +62,70 @@ class _OfferItemDetailScreenState extends State<OfferItemDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final item = _item;
+    final texts = context.texts;
+    final colors = context.colors;
     final description = item.description.trim();
 
     return Scaffold(
-      backgroundColor: kOmniBg,
       appBar: AppBar(
-        backgroundColor: kOmniSurface,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
         title: Text(
           item.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
         ),
         actions: [
           if (_hasMany)
             Padding(
-              padding: const EdgeInsets.only(right: 16),
+              padding: const EdgeInsets.only(right: AppSpacing.lg),
               child: Center(
                 child: Text(
                   '${_itemIndex + 1} of ${widget.items.length}',
-                  style: const TextStyle(color: kOmniMuted, fontSize: 13),
+                  style: texts.bodySmall,
                 ),
               ),
             ),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildPhotos(item),
             if (item.photoCount > 1) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               PageDots(count: item.photoCount, index: _photoIndex),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Text(
               widget.subtitle,
-              style: const TextStyle(color: kOmniMuted, fontSize: 13),
+              style: texts.bodySmall,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.xs),
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    item.title,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: kOmniInk,
-                    ),
-                  ),
+                  child: Text(item.title, style: texts.headlineMedium),
                 ),
-                const SizedBox(width: 10),
-                ConditionChip(item.condition.label),
+                const SizedBox(width: AppSpacing.md),
+                StatusChip(label: item.condition.label),
               ],
             ),
             if (item.manufactureYear != null) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 'Manufactured ${item.manufactureYear}',
-                style: const TextStyle(color: kOmniMuted, fontSize: 14),
+                style: texts.bodyMedium
+                    ?.copyWith(color: colors.onSurfaceVariant),
               ),
             ],
-            const SizedBox(height: 20),
-            const SectionLabel('ABOUT THIS ITEM'),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: kOmniSurface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: kOmniBorder),
-              ),
+            const SizedBox(height: AppSpacing.xl),
+            const SectionLabel('About this item'),
+            const SizedBox(height: AppSpacing.sm),
+            AppCard(
               child: Text(
                 description.isEmpty ? 'No description added.' : description,
-                style: const TextStyle(
-                  color: kOmniInk,
-                  fontSize: 15,
-                  height: 1.4,
-                ),
+                style: texts.bodyLarge,
               ),
             ),
           ],
@@ -162,7 +141,7 @@ class _OfferItemDetailScreenState extends State<OfferItemDetailScreen> {
     final hasPhotos = urls.isNotEmpty;
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       child: SizedBox(
         height: 300,
         width: double.infinity,
@@ -183,35 +162,13 @@ class _OfferItemDetailScreenState extends State<OfferItemDetailScreen> {
             ),
             if (hasPhotos)
               Positioned(
-                bottom: 12,
-                right: 12,
+                bottom: AppSpacing.md,
+                right: AppSpacing.md,
                 child: GestureDetector(
                   onTap: _openViewer,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: kOmniSurface,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${_photoIndex + 1}/${urls.length}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: kOmniInk,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.open_in_full,
-                            size: 14, color: kOmniInk),
-                      ],
-                    ),
+                  child: StatusChip(
+                    label: '${_photoIndex + 1}/${urls.length}',
+                    icon: Icons.open_in_full_rounded,
                   ),
                 ),
               ),
@@ -222,60 +179,43 @@ class _OfferItemDetailScreenState extends State<OfferItemDetailScreen> {
   }
 
   Widget _buildPager() {
+    final colors = context.colors;
     final isFirst = _itemIndex == 0;
     final isLast = _itemIndex == widget.items.length - 1;
 
-    return Container(
-      color: kOmniSurface,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           child: Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: isFirst ? null : () => _move(-1),
                   icon: const Icon(Icons.chevron_left_rounded),
-                  label: const Text(
-                    'Previous',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: kOmniInk,
-                    side: const BorderSide(color: kOmniBorder),
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                  label: const Text('Previous'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: ElevatedButton(
                   onPressed: isLast ? null : () => _move(1),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kOmniYellow,
-                    foregroundColor: kOmniInk,
-                    disabledBackgroundColor: kOmniYellow.withOpacity(0.45),
-                    disabledForegroundColor: kOmniInk.withOpacity(0.5),
-                    elevation: 0,
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
                   child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        'Next',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      SizedBox(width: 4),
-                      Icon(Icons.chevron_right_rounded),
+                      Text('Next'),
+                      SizedBox(width: AppSpacing.xs),
+                      Icon(Icons.chevron_right_rounded, size: 18),
                     ],
                   ),
                 ),

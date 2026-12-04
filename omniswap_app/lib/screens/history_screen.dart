@@ -4,11 +4,8 @@ import '../models/offer_summary.dart';
 import '../models/trade_summary.dart';
 import '../services/offers_service.dart';
 import '../services/trade_list_service.dart';
-import '../theme/omni_colors.dart';
-import '../widgets/empty_state.dart';
-import '../widgets/item_photo.dart';
-import '../widgets/offer_bundle_card.dart' show OfferStatusBadge;
-import '../widgets/trade_status_badge.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import 'offer_details_screen.dart';
 import 'trade_screen.dart';
 
@@ -120,20 +117,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final tradeCount = _closedTrades.length;
 
     return Scaffold(
-      backgroundColor: kOmniBg,
-      appBar: AppBar(
-        backgroundColor: kOmniSurface,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'History',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
-      ),
+      appBar: AppBar(title: const Text('History')),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
             child: SizedBox(
               width: double.infinity,
               child: SegmentedButton<_HistoryKind>(
@@ -151,17 +144,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 showSelectedIcon: false,
                 onSelectionChanged: (selection) =>
                     setState(() => _kind = selection.first),
-                style: SegmentedButton.styleFrom(
-                  backgroundColor: kOmniSurface,
-                  foregroundColor: kOmniMuted,
-                  selectedBackgroundColor: kOmniSelectedBg,
-                  selectedForegroundColor: kOmniBlue,
-                  side: const BorderSide(color: kOmniBorder),
-                  textStyle: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
               ),
             ),
           ),
@@ -175,16 +157,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!, style: const TextStyle(color: kOmniMuted)),
-            TextButton(onPressed: () => _load(), child: const Text('Retry')),
-          ],
-        ),
-      );
+    final error = _error;
+    if (error != null) {
+      return ErrorState(message: error, onRetry: () => _load());
     }
 
     return RefreshIndicator(
@@ -198,20 +173,36 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        AppSpacing.xl,
+      ),
       itemCount: offers.isEmpty ? 1 : offers.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.md),
       itemBuilder: (_, i) {
         if (offers.isEmpty) {
           return const EmptyState(
             icon: Icons.history_rounded,
-            text: 'No closed offers yet.\n'
+            message: 'No closed offers yet.\n'
                 'Declined and cancelled offers appear here.',
           );
         }
         final offer = offers[i];
-        return _ClosedOfferTile(
-          offer: offer,
+        return _HistoryCard(
+          leading: ItemPhoto(
+            url: offer.offered.isEmpty ? null : offer.offered.first.url,
+            iconSize: 22,
+          ),
+          title: offer.isSent
+              ? 'To: ${offer.otherName}'
+              : 'From: ${offer.otherName}',
+          badge: OfferStatusChip(offer.status),
+          details: [
+            offer.summaryLine,
+            'Sent ${offer.createdLabel}',
+          ],
           onTap: () => _openOffer(offer),
         );
       },
@@ -223,81 +214,42 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        AppSpacing.xl,
+      ),
       itemCount: trades.isEmpty ? 1 : trades.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.md),
       itemBuilder: (_, i) {
         if (trades.isEmpty) {
           return const EmptyState(
             icon: Icons.receipt_long_outlined,
-            text: 'No finished trades yet.\n'
+            message: 'No finished trades yet.\n'
                 'Completed, cancelled and expired trades appear here.',
           );
         }
         final trade = trades[i];
-        return _ClosedTradeTile(
-          trade: trade,
+        final reason = trade.cancelReasonLabel;
+        final cover = trade.receiving.isNotEmpty
+            ? trade.receiving.first.url
+            : (trade.giving.isNotEmpty ? trade.giving.first.url : null);
+
+        return _HistoryCard(
+          leading: ItemPhoto(url: cover, iconSize: 22),
+          title: 'With ${trade.counterpartName}',
+          badge: TradeStatusChip(trade.status),
+          details: [
+            'Trade #${trade.shortId} · ${trade.dateLine}',
+            '${_titles(trade.giving)} → ${_titles(trade.receiving)}',
+            if (reason != null) 'Reason: $reason',
+            if (trade.status == TradeStatus.expired)
+              'The deadline passed before both sides verified.',
+          ],
           onTap: () => _openTrade(trade),
         );
       },
-    );
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Rows
-// -----------------------------------------------------------------------------
-
-class _ClosedOfferTile extends StatelessWidget {
-  const _ClosedOfferTile({required this.offer, required this.onTap});
-
-  final OfferSummary offer;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cover = offer.offered.isEmpty ? null : offer.offered.first.url;
-
-    return _HistoryCard(
-      leading: ItemPhoto(url: cover, iconSize: 22),
-      title: offer.isSent
-          ? 'To: ${offer.otherName}'
-          : 'From: ${offer.otherName}',
-      badge: OfferStatusBadge(offer.status),
-      details: [
-        offer.summaryLine,
-        'Sent ${offer.createdLabel}',
-      ],
-      onTap: onTap,
-    );
-  }
-}
-
-class _ClosedTradeTile extends StatelessWidget {
-  const _ClosedTradeTile({required this.trade, required this.onTap});
-
-  final TradeSummary trade;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cover = trade.receiving.isNotEmpty
-        ? trade.receiving.first.url
-        : (trade.giving.isNotEmpty ? trade.giving.first.url : null);
-    final reason = trade.cancelReasonLabel;
-
-    return _HistoryCard(
-      leading: ItemPhoto(url: cover, iconSize: 22),
-      title: 'With ${trade.counterpartName}',
-      badge: TradeStatusBadge(status: trade.status),
-      details: [
-        'Trade #${trade.shortId} · ${trade.dateLine}',
-        '${_titles(trade.giving)} → ${_titles(trade.receiving)}',
-        if (reason != null) 'Reason: $reason',
-        if (trade.status == TradeStatus.expired)
-          'The deadline passed before both sides verified.',
-      ],
-      onTap: onTap,
     );
   }
 }
@@ -323,80 +275,64 @@ class _HistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: kOmniSurface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: kOmniBorder),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 56,
-                height: 56,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: leading,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final texts = context.texts;
+
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 56,
+            height: 56,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: leading,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: kOmniInk,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        badge,
-                      ],
-                    ),
-                    for (final line in details) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        line,
-                        maxLines: 2,
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          height: 1.35,
-                          color: kOmniMuted,
-                        ),
+                        style: texts.titleSmall,
                       ),
-                    ],
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    badge,
                   ],
                 ),
-              ),
-              const SizedBox(width: 4),
-              const SizedBox(
-                height: 56,
-                child: Center(
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    color: kOmniMuted,
+                for (final line in details) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    line,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: texts.bodySmall,
                   ),
-                ),
-              ),
-            ],
+                ],
+              ],
+            ),
           ),
-        ),
+          const SizedBox(width: AppSpacing.xs),
+          SizedBox(
+            height: 56,
+            child: Center(
+              child: Icon(
+                Icons.chevron_right_rounded,
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

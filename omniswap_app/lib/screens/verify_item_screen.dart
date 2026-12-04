@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/trade_action_service.dart';
-import '../theme/omni_colors.dart';
-import '../widgets/item_photo.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 
 /// Reasons for cancelling a trade. The keys match the cancel_reason enum in the database.
 const Map<String, String> _cancelReasons = {
@@ -65,7 +65,7 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   /// Sends the code to the database. The database checks it against the other
@@ -111,213 +111,122 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     return showDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Cancel this trade?'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Choose a reason. It is required.'),
-              const SizedBox(height: 8),
-              for (final entry in _cancelReasons.entries)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(entry.value),
-                  trailing: reason == entry.key
-                      ? const Icon(Icons.check_circle, color: kOmniBlue)
-                      : const Icon(Icons.circle_outlined, color: kOmniBorder),
-                  onTap: () => setDialogState(() => reason = entry.key),
+        builder: (innerContext, setDialogState) {
+          final colors = innerContext.colors;
+
+          return AlertDialog(
+            title: const Text('Cancel this trade?'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Choose a reason. It is required.',
+                  style: innerContext.texts.bodyMedium,
                 ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Keep trade'),
+                const SizedBox(height: AppSpacing.sm),
+                for (final entry in _cancelReasons.entries)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(entry.value),
+                    trailing: reason == entry.key
+                        ? Icon(Icons.check_circle, color: colors.primary)
+                        : Icon(Icons.circle_outlined, color: colors.outline),
+                    onTap: () => setDialogState(() => reason = entry.key),
+                  ),
+              ],
             ),
-            TextButton(
-              onPressed: reason == null
-                  ? null
-                  : () => Navigator.pop(dialogContext, reason),
-              child: Text(
-                'Cancel trade',
-                style: TextStyle(color: Colors.red.shade700),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Keep trade'),
               ),
-            ),
-          ],
-        ),
+              TextButton(
+                onPressed: reason == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, reason),
+                style: TextButton.styleFrom(foregroundColor: colors.error),
+                child: const Text('Cancel trade'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kOmniBg,
-      appBar: AppBar(
-        backgroundColor: kOmniSurface,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'Verify Item',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          _buildReceivingCard(),
-          const SizedBox(height: 24),
-          Text(
-            "${widget.fromName}'s trade code",
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: kOmniInk,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildCodeInput(),
-          const SizedBox(height: 24),
-          const Text(
-            'Check what you received',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: kOmniInk,
-            ),
-          ),
-          const SizedBox(height: 4),
-          CheckboxListTile(
-            value: _matchesDescription,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _matchesDescription = value ?? false),
-            title: const Text('Matches the description'),
-            activeColor: kOmniBlue,
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-          ),
-          CheckboxListTile(
-            value: _matchesCondition,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _matchesCondition = value ?? false),
-            title: const Text('Matches the condition'),
-            activeColor: kOmniBlue,
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              onPressed: _canComplete ? _completeTrade : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kOmniYellow,
-                foregroundColor: kOmniInk,
-                disabledBackgroundColor: kOmniYellow.withOpacity(0.45),
-                disabledForegroundColor: kOmniInk.withOpacity(0.5),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: _busy
-                  ? const SizedBox(
-                height: 22,
-                width: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: kOmniInk,
-                ),
-              )
-                  : const Text(
-                'Complete Trade',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Center(
-            child: TextButton(
-              onPressed: _busy ? null : _rejectAndCancel,
-              style: TextButton.styleFrom(foregroundColor: kOmniMuted),
-              child: const Text(
-                'Reject and Cancel trade',
-                style: TextStyle(decoration: TextDecoration.underline),
-              ),
-            ),
-          ),
-          const Center(
-            child: Text(
-              'Reason required',
-              style: TextStyle(color: kOmniMuted, fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+    final colors = context.colors;
 
-  /// The items I am receiving and who gives them to me.
-  Widget _buildReceivingCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: _cardBox,
-      child: Row(
+    return Scaffold(
+      appBar: AppBar(title: const Text('Verify item')),
+      body: ListView(
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
-          Expanded(
+          _ReceivingCard(
+            titles: widget.itemTitles,
+            fromName: widget.fromName,
+            photoUrl: widget.itemPhotoUrl,
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          FieldLabel("${widget.fromName}'s trade code"),
+          const SizedBox(height: AppSpacing.md),
+          _buildCodeInput(),
+          const SizedBox(height: AppSpacing.xl),
+          const SectionLabel('Check what you received'),
+          const SizedBox(height: AppSpacing.sm),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Receiving',
-                  style: TextStyle(color: kOmniMuted, fontSize: 12),
+                CheckboxListTile(
+                  value: _matchesDescription,
+                  onChanged: _busy
+                      ? null
+                      : (value) =>
+                      setState(() => _matchesDescription = value ?? false),
+                  title: const Text('Matches the description'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  widget.itemTitles.join(' + '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: kOmniInk,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'from ${widget.fromName}',
-                  style: const TextStyle(color: kOmniMuted, fontSize: 12),
+                const Divider(height: 1),
+                CheckboxListTile(
+                  value: _matchesCondition,
+                  onChanged: _busy
+                      ? null
+                      : (value) =>
+                      setState(() => _matchesCondition = value ?? false),
+                  title: const Text('Matches the condition'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          Container(
-            width: 56,
-            height: 56,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: kOmniSelectedBg,
-              borderRadius: BorderRadius.circular(12),
+          const SizedBox(height: AppSpacing.xl),
+          Center(
+            child: TextButton(
+              onPressed: _busy ? null : _rejectAndCancel,
+              style: TextButton.styleFrom(foregroundColor: colors.error),
+              child: const Text('Reject and cancel trade'),
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(9),
-              child: ItemPhoto(url: widget.itemPhotoUrl, iconSize: 22),
+          ),
+          Center(
+            child: Text(
+              'A reason is required',
+              style: context.texts.bodySmall,
             ),
           ),
         ],
       ),
+      bottomNavigationBar: _buildCompleteBar(),
     );
   }
 
-  /// Six boxes that show the typed code. One hidden text field sits on top,
-  /// so tapping the boxes opens the keyboard.
+  /// Six boxes that show the typed code. One transparent text field sits on
+  /// top, so tapping the boxes opens the keyboard.
   Widget _buildCodeInput() {
     final code = _code;
 
@@ -328,7 +237,7 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (var i = 0; i < 6; i++)
-                _CodeBox(text: i < code.length ? code[i] : ''),
+                CodeBox(char: i < code.length ? code[i] : ''),
             ],
           ),
         ),
@@ -344,8 +253,14 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
             // Hide the typed text and caret, because the boxes show the code.
             style: const TextStyle(color: Colors.transparent),
             cursorColor: Colors.transparent,
+            // The theme fills inputs white. Turn that off and remove the
+            // borders, so the code boxes underneath stay visible.
             decoration: const InputDecoration(
+              filled: false,
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
               contentPadding: EdgeInsets.zero,
             ),
           ),
@@ -354,37 +269,103 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     );
   }
 
-  static final BoxDecoration _cardBox = BoxDecoration(
-    color: kOmniSurface,
-    borderRadius: BorderRadius.circular(16),
-    border: Border.all(color: kOmniBorder),
-  );
+  /// The pinned "Complete trade" button, with a hint until it can be used.
+  Widget _buildCompleteBar() {
+    final colors = context.colors;
+    final ready = _canComplete;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!ready && !_busy) ...[
+                Text(
+                  'Enter the code and tick both checks to continue.',
+                  textAlign: TextAlign.center,
+                  style: context.texts.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              ElevatedButton(
+                onPressed: ready ? _completeTrade : null,
+                child: _busy
+                    ? SizedBox(
+                  height: 22,
+                  width: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: colors.onSecondary,
+                  ),
+                )
+                    : const Text('Complete trade'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-/// One box of the trade code.
-class _CodeBox extends StatelessWidget {
-  const _CodeBox({required this.text});
+/// The items I am receiving, who gives them, and a photo of the first one.
+class _ReceivingCard extends StatelessWidget {
+  const _ReceivingCard({
+    required this.titles,
+    required this.fromName,
+    required this.photoUrl,
+  });
 
-  final String text;
+  final List<String> titles;
+  final String fromName;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 46,
-      height: 56,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kOmniBorder),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w800,
-          color: kOmniBlue,
-        ),
+    final texts = context.texts;
+
+    return AppCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionLabel('Receiving'),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  titles.join(' + '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text('from $fromName', style: texts.bodySmall),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          SizedBox(
+            width: 56,
+            height: 56,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: ItemPhoto(url: photoUrl, iconSize: 22),
+            ),
+          ),
+        ],
       ),
     );
   }

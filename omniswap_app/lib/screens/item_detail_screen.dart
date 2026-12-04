@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/post_details.dart';
-import '../widgets/detail_widgets.dart';
-import '../widgets/item_photo.dart';
-import 'home_screen.dart'; // kOmniInk, kOmniMuted, kOmniBg
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
+import '../widgets/photo_viewer_screen.dart';
 import 'make_offer_screen.dart';
 
 /// One item's page: all of its photos and details.
@@ -45,7 +45,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
       context,
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _PhotoViewerScreen(
+        builder: (_) => PhotoViewerScreen(
           urls: _item.photoUrls,
           initialIndex: _photoIndex,
         ),
@@ -65,83 +65,69 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
   Widget build(BuildContext context) {
     final post = widget.post;
     final item = _item;
+    final texts = context.texts;
+    final colors = context.colors;
+    final description = item.description.trim();
 
     return Scaffold(
-      backgroundColor: kOmniBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
         title: Text(
           item.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
         ),
         actions: [
           if (post.isBundle)
             Padding(
-              padding: const EdgeInsets.only(right: 16),
+              padding: const EdgeInsets.only(right: AppSpacing.lg),
               child: Center(
                 child: Text(
                   '${widget.index + 1} of ${post.items.length}',
-                  style: const TextStyle(color: kOmniMuted, fontSize: 13),
+                  style: texts.bodySmall,
                 ),
               ),
             ),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildPhotos(item),
             if (item.photoCount > 1) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               PageDots(count: item.photoCount, index: _photoIndex),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    item.title,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: kOmniInk,
-                    ),
-                  ),
+                  child: Text(item.title, style: texts.headlineMedium),
                 ),
-                const SizedBox(width: 10),
-                ConditionChip(item.condition.label),
+                const SizedBox(width: AppSpacing.md),
+                StatusChip(label: item.condition.label),
               ],
             ),
             if (item.manufactureYear != null) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 'Manufactured ${item.manufactureYear}',
-                style: const TextStyle(color: kOmniMuted, fontSize: 14),
+                style: texts.bodyMedium
+                    ?.copyWith(color: colors.onSurfaceVariant),
               ),
             ],
-            const SizedBox(height: 20),
-            const SectionLabel('ABOUT THIS ITEM'),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.xl),
+            const SectionLabel('About this item'),
+            const SizedBox(height: AppSpacing.sm),
             Text(
-              item.description.trim().isEmpty
-                  ? 'No description added.'
-                  : item.description,
-              style: const TextStyle(
-                color: kOmniInk,
-                fontSize: 15,
-                height: 1.4,
-              ),
+              description.isEmpty ? 'No description added.' : description,
+              style: texts.bodyLarge,
             ),
             if (post.isBundle) ...[
-              const SizedBox(height: 24),
-              const SectionLabel('OTHER ITEMS IN THIS BUNDLE'),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.xl),
+              const SectionLabel('Other items in this bundle'),
+              const SizedBox(height: AppSpacing.sm),
               _buildOtherItems(post),
             ],
           ],
@@ -160,7 +146,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     final hasPhotos = urls.isNotEmpty;
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       child: SizedBox(
         height: 300,
         width: double.infinity,
@@ -179,12 +165,14 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
             ),
             if (hasPhotos)
               Positioned(
-                bottom: 12,
-                right: 12,
-                child: _PhotoCounter(
-                  current: _photoIndex + 1,
-                  total: urls.length,
+                bottom: AppSpacing.md,
+                right: AppSpacing.md,
+                child: GestureDetector(
                   onTap: _openViewer,
+                  child: StatusChip(
+                    label: '${_photoIndex + 1}/${urls.length}',
+                    icon: Icons.open_in_full_rounded,
+                  ),
                 ),
               ),
           ],
@@ -206,7 +194,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
         for (final i in otherIndexes)
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.only(right: 10),
+              padding: const EdgeInsets.only(right: AppSpacing.md),
               child: _OtherItemTile(
                 item: post.items[i],
                 onTap: () => _openItem(i),
@@ -214,51 +202,6 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
             ),
           ),
       ],
-    );
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Small widgets
-// -----------------------------------------------------------------------------
-
-class _PhotoCounter extends StatelessWidget {
-  const _PhotoCounter({
-    required this.current,
-    required this.total,
-    required this.onTap,
-  });
-
-  final int current;
-  final int total;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '$current/$total',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: kOmniInk,
-              ),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.open_in_full, size: 14, color: kOmniInk),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -271,8 +214,10 @@ class _OtherItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,90 +227,24 @@ class _OtherItemTile extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFD9E0EA)),
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(color: colors.outlineVariant),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(AppRadius.md),
                 child: ItemPhoto(url: item.coverUrl, iconSize: 22),
               ),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.xs),
           Text(
             item.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: kOmniInk,
-            ),
+            style: context.texts.labelMedium,
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Full-screen photo viewer. Swipe between photos, pinch to zoom.
-class _PhotoViewerScreen extends StatefulWidget {
-  const _PhotoViewerScreen({required this.urls, required this.initialIndex});
-
-  final List<String> urls;
-  final int initialIndex;
-
-  @override
-  State<_PhotoViewerScreen> createState() => _PhotoViewerScreenState();
-}
-
-class _PhotoViewerScreenState extends State<_PhotoViewerScreen> {
-  late final PageController _pages =
-  PageController(initialPage: widget.initialIndex);
-  late int _index = widget.initialIndex;
-
-  @override
-  void dispose() {
-    _pages.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        title: Text('${_index + 1}/${widget.urls.length}'),
-      ),
-      body: PageView.builder(
-        controller: _pages,
-        itemCount: widget.urls.length,
-        onPageChanged: (i) => setState(() => _index = i),
-        itemBuilder: (_, i) => InteractiveViewer(
-          minScale: 1,
-          maxScale: 4,
-          child: Image.network(
-            widget.urls[i],
-            fit: BoxFit.contain,
-            loadingBuilder: (context, child, progress) => progress == null
-                ? child
-                : const Center(
-              child: CircularProgressIndicator(color: Colors.white),
-            ),
-            errorBuilder: (_, __, ___) => const Center(
-              child: Icon(
-                Icons.broken_image_outlined,
-                color: Colors.white54,
-                size: 48,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

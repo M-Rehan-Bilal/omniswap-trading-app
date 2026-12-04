@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/inventory_item.dart';
 import '../models/post_listing.dart';
 import '../services/trade_service.dart' show normalizeModelKey;
-import '../theme/omni_colors.dart';
+import '../theme/theme.dart';
+import 'common/common.dart';
 
 /// A fallback icon for an item with no photo, chosen from its model name.
 IconData iconForModel(String modelName) {
@@ -24,9 +25,8 @@ IconData iconForModel(String modelName) {
   return Icons.inventory_2_outlined;
 }
 
-/// The one card frame used across the app. Every listing card (posts on
-/// Home and Browse, and items in My Inventory) is built on this, so the
-/// look stays consistent and can be changed in one place.
+/// The one card frame used for every listing (posts on Home and Browse,
+/// and items on My Inventory), so the look is defined in one place.
 class ListingFrame extends StatelessWidget {
   const ListingFrame({
     super.key,
@@ -65,83 +65,88 @@ class ListingFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final card = Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Ink(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: kOmniBlue, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: kOmniBlue.withOpacity(0.18),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: _PhotoArea(url: imageUrl, icon: icon),
-                    ),
-                    if (topLeft != null)
-                      Positioned(top: 6, left: 6, child: topLeft!),
-                    if (topRight != null)
-                      Positioned(top: 6, right: 6, child: topRight!),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: kOmniInk,
+    final colors = context.colors;
+    final texts = context.texts;
+    final left = topLeft;
+    final right = topRight;
+    final under = footer;
+
+    return Container(
+      width: width,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        boxShadow: AppShadows.card,
+      ),
+      child: Material(
+        color: colors.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _PhotoArea(url: imageUrl, icon: icon),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: kOmniMuted,
-                      ),
-                    ),
-                    if (footer != null) ...[
-                      const SizedBox(height: 8),
-                      footer!,
+                      if (left != null)
+                        Positioned(
+                          top: AppSpacing.sm,
+                          left: AppSpacing.sm,
+                          child: left,
+                        ),
+                      if (right != null)
+                        Positioned(
+                          top: AppSpacing.sm,
+                          right: AppSpacing.sm,
+                          child: right,
+                        ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-            ],
+                const SizedBox(height: AppSpacing.sm),
+                Padding(
+                  padding:
+                  const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: texts.titleSmall,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: texts.bodySmall,
+                      ),
+                      if (under != null) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        under,
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+            ),
           ),
         ),
       ),
     );
-
-    return width == null ? card : SizedBox(width: width, child: card);
   }
 }
 
@@ -171,7 +176,7 @@ class ListingCard extends StatelessWidget {
   /// direct trade or a plain listing.
   final int? cycleLength;
 
-  /// "wants PS5 + Controller", or "wants iPhone 15 +2".
+  /// "wants PS5 +1", or "Open to any item" when nothing is listed.
   String get _wantsLine {
     if (post.wants.isEmpty) {
       return post.acceptsOutsideWants ? 'Open to any item' : 'No wants listed';
@@ -194,14 +199,14 @@ class ListingCard extends StatelessWidget {
       width: width,
       topLeft: cycle == null
           ? null
-          : ListingBadge(label: '$cycle-way cycle', background: kOmniYellow),
+          : StatusChip(label: '$cycle-way cycle', tone: ChipTone.accent),
     );
   }
 }
 
 /// A listing card for one inventory item, used on My Inventory.
-/// The condition shows as a badge. A "Post item" button appears under
-/// unposted items, and a "Posted" badge marks items already in a post.
+/// The condition shows as a badge. Unposted items get a "Post item"
+/// button, and posted items get a "Posted" badge.
 class ItemListingCard extends StatelessWidget {
   const ItemListingCard({
     super.key,
@@ -224,30 +229,23 @@ class ItemListingCard extends StatelessWidget {
       imageUrl: item.coverUrl,
       icon: iconForModel(item.title),
       onTap: onTap,
-      topLeft: ListingBadge(label: item.condition.label),
+      topLeft: StatusChip(label: item.condition.label),
       topRight: posted
-          ? const ListingBadge(label: 'Posted', background: kOmniYellow)
+          ? const StatusChip(label: 'Posted', tone: ChipTone.accent)
           : null,
       footer: posted
           ? null
           : SizedBox(
         width: double.infinity,
         height: 34,
-        child: FilledButton.icon(
+        child: ElevatedButton.icon(
           onPressed: onPost,
           icon: const Icon(Icons.storefront_outlined, size: 16),
           label: const Text('Post item'),
-          style: FilledButton.styleFrom(
-            backgroundColor: kOmniYellow,
-            foregroundColor: kOmniInk,
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(0, 34),
             padding: EdgeInsets.zero,
-            textStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
+            textStyle: context.texts.labelMedium,
           ),
         ),
       ),
@@ -255,78 +253,47 @@ class ItemListingCard extends StatelessWidget {
   }
 }
 
-/// Small pill used on card photos.
-class ListingBadge extends StatelessWidget {
-  const ListingBadge({
-    super.key,
-    required this.label,
-    this.background = Colors.white,
-  });
-
-  final String label;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: kOmniInk,
-        ),
-      ),
-    );
-  }
-}
-
-/// The photo area. Shows the cover photo, or a blue-to-gold placeholder with
-/// an icon while the photo loads or when there is none.
+/// The photo area. Shows the cover photo, or a gradient placeholder with an
+/// icon while the photo loads or when there is none.
 class _PhotoArea extends StatelessWidget {
   const _PhotoArea({required this.url, required this.icon});
 
   final String? url;
   final IconData icon;
 
-  Widget _placeholder() => Center(
-    child: Icon(icon, size: 44, color: Colors.white.withOpacity(0.95)),
+  Widget _placeholder(BuildContext context) => Center(
+    child: Icon(icon, size: 44, color: context.colors.onPrimary),
   );
 
   @override
   Widget build(BuildContext context) {
+    final semantic = context.semantic;
     final photo = url;
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: double.infinity,
-        height: double.infinity,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              kOmniBlue.withOpacity(0.55),
-              kOmniGold.withOpacity(0.85),
+              semantic.photoPlaceholderStart,
+              semantic.photoPlaceholderEnd,
             ],
           ),
         ),
         child: photo == null
-            ? _placeholder()
+            ? _placeholder(context)
             : Image.network(
           photo,
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,
           loadingBuilder: (context, child, progress) =>
-          progress == null ? child : _placeholder(),
-          errorBuilder: (context, error, stackTrace) => _placeholder(),
+          progress == null ? child : _placeholder(context),
+          errorBuilder: (context, error, stackTrace) =>
+              _placeholder(context),
         ),
       ),
     );

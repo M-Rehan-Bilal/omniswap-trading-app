@@ -5,10 +5,9 @@ import '../models/inventory_item.dart';
 import '../services/item_service.dart';
 import '../services/post_service.dart';
 import '../services/trade_service.dart' show normalizeModelKey;
-import '../theme/app_colors.dart';
-import '../widgets/item_photo.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/item_picker_sheet.dart';
-import 'home_screen.dart'; // kOmniInk, kOmniMuted, kOmniBg
 
 /// Whether the entry being added is a single item or a bundle.
 enum _WantMode { single, bundle }
@@ -61,7 +60,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   InventoryItem? _itemById(String id) {
@@ -145,9 +144,8 @@ class _PostItemScreenState extends State<PostItemScreen> {
     final chosen = await showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
       builder: (_) => ItemPickerSheet(
         items: _inventory,
@@ -189,7 +187,9 @@ class _PostItemScreenState extends State<PostItemScreen> {
   /// True if a new entry with these names may be added to the list.
   bool _canAddEntry(List<String> names) {
     if (_wants.length >= kMaxWantsPerPost) {
-      _showMessage('You can add up to $kMaxWantsPerPost wanted items or bundles.');
+      _showMessage(
+        'You can add up to $kMaxWantsPerPost wanted items or bundles.',
+      );
       return false;
     }
     final signature = _signatureOf(names);
@@ -309,16 +309,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
       // Don't let the user leave while the post is being created.
       canPop: !_submitting,
       child: Scaffold(
-        backgroundColor: kOmniBg,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          elevation: 0,
-          iconTheme: const IconThemeData(color: kOmniInk),
-          title: const Text(
-            'Post an Item',
-            style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-          ),
-        ),
+        appBar: AppBar(title: const Text('Post an Item')),
         body: SafeArea(child: _buildBody()),
         bottomNavigationBar:
         _loading || _loadError != null ? null : _buildSubmitBar(),
@@ -328,31 +319,22 @@ class _PostItemScreenState extends State<PostItemScreen> {
 
   Widget _buildBody() {
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
-    if (_loadError != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_loadError!, style: const TextStyle(color: kOmniMuted)),
-            TextButton(onPressed: _loadInventory, child: const Text('Retry')),
-          ],
-        ),
-      );
+    final error = _loadError;
+    if (error != null) {
+      return ErrorState(message: error, onRetry: _loadInventory);
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildItemsSection(),
-          const SizedBox(height: 28),
+          const SizedBox(height: AppSpacing.xl),
           _buildWantsSection(),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           _buildOutsideToggle(),
         ],
       ),
@@ -368,47 +350,39 @@ class _PostItemScreenState extends State<PostItemScreen> {
       children: [
         Row(
           children: [
-            const _SectionLabel('Items in this post'),
-            const Spacer(),
+            const Expanded(child: FieldLabel('Items in this post')),
             Text(
               '${_selectedIds.length}/$kMaxItemsPerPost',
-              style: const TextStyle(color: kOmniMuted, fontSize: 12),
+              style: context.texts.bodySmall,
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           onPressed: _submitting ? null : _openItemPicker,
-          icon: const Icon(Icons.add, size: 18),
+          icon: const Icon(Icons.add_rounded, size: 18),
           label: Text(_selectedIds.isEmpty ? 'Add item' : 'Change items'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.primary,
-            backgroundColor: Colors.white,
-            side: const BorderSide(color: Color(0xFFD9E0EA)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: AppSpacing.md),
         if (selected.isEmpty)
-          const _HintBox(
-            text: 'No items yet. Tap Add item to choose from your inventory.',
+          const InfoBanner(
+            icon: Icons.info_outline_rounded,
+            message: 'No items yet. Tap Add item to choose from your inventory.',
           ),
         for (final item in selected)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: _SelectedItemTile(
               item: item,
               onRemove: _submitting ? null : () => _removeSelected(item.id),
             ),
           ),
         if (full)
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
             child: Text(
               'A post can hold up to $kMaxItemsPerPost items.',
-              style: TextStyle(color: kOmniMuted, fontSize: 12),
+              style: context.texts.bodySmall,
             ),
           ),
       ],
@@ -424,20 +398,21 @@ class _PostItemScreenState extends State<PostItemScreen> {
       children: [
         Row(
           children: [
-            const _SectionLabel('What I want in return (optional)'),
-            const Spacer(),
+            const Expanded(
+              child: FieldLabel('What I want in return (optional)'),
+            ),
             Text(
               '${_wants.length}/$kMaxWantsPerPost',
-              style: const TextStyle(color: kOmniMuted, fontSize: 12),
+              style: context.texts.bodySmall,
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        const Text(
+        const SizedBox(height: AppSpacing.xs),
+        Text(
           'Ask for a single item, or a bundle of items you want together.',
-          style: TextStyle(color: kOmniMuted, fontSize: 12),
+          style: context.texts.bodySmall,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<_WantMode>(
@@ -458,26 +433,19 @@ class _PostItemScreenState extends State<PostItemScreen> {
             onSelectionChanged: _submitting
                 ? null
                 : (selection) => setState(() => _mode = selection.first),
-            style: SegmentedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: kOmniInk,
-              selectedBackgroundColor: AppColors.primary,
-              selectedForegroundColor: AppColors.onPrimary,
-              side: BorderSide(color: AppColors.primary.withOpacity(0.25)),
-            ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
         _buildComposer(enabled: enabled),
         if (full)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
               'You have reached the limit of $kMaxWantsPerPost wanted items.',
-              style: TextStyle(color: kOmniMuted, fontSize: 12),
+              style: context.texts.bodySmall,
             ),
           ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.lg),
         _buildSavedWants(),
       ],
     );
@@ -485,12 +453,12 @@ class _PostItemScreenState extends State<PostItemScreen> {
 
   /// The input for the current mode, plus the bundle controls in bundle mode.
   Widget _buildComposer({required bool enabled}) {
+    final colors = context.colors;
     final isBundle = _mode == _WantMode.bundle;
     final canSaveBundle = enabled && _pendingBundle.length >= 2;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _boxDecoration(),
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -502,34 +470,22 @@ class _PostItemScreenState extends State<PostItemScreen> {
                   enabled: enabled,
                   textInputAction: TextInputAction.done,
                   textCapitalization: TextCapitalization.words,
-                  onSubmitted: (_) {
-                    _addFromField();
-                  },
+                  onSubmitted: (_) => _addFromField(),
                   decoration: InputDecoration(
                     hintText: isBundle
                         ? 'Add an item to the bundle'
                         : 'e.g. iPhone 15',
-                    isDense: true,
-                    filled: true,
-                    fillColor: kOmniBg,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.sm),
               IconButton.filled(
                 tooltip: isBundle ? 'Add to bundle' : 'Add',
                 style: IconButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.onPrimary,
-                  disabledBackgroundColor: AppColors.primary.withOpacity(0.3),
+                  backgroundColor: colors.secondary,
+                  foregroundColor: colors.onSecondary,
+                  disabledBackgroundColor:
+                  colors.secondary.withValues(alpha: 0.3),
                 ),
                 onPressed: enabled
                     ? () {
@@ -541,16 +497,16 @@ class _PostItemScreenState extends State<PostItemScreen> {
             ],
           ),
           if (isBundle) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             if (_pendingBundle.isEmpty)
-              const Text(
+              Text(
                 'Add at least 2 items. Order does not matter.',
-                style: TextStyle(color: kOmniMuted, fontSize: 12),
+                style: context.texts.bodySmall,
               )
             else
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
                 children: [
                   for (final name in _pendingBundle)
                     InputChip(
@@ -558,13 +514,10 @@ class _PostItemScreenState extends State<PostItemScreen> {
                       onDeleted: enabled
                           ? () => setState(() => _pendingBundle.remove(name))
                           : null,
-                      deleteIconColor: AppColors.primary,
-                      backgroundColor: AppColors.primary.withOpacity(0.08),
-                      side: BorderSide.none,
                     ),
                 ],
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             Row(
               children: [
                 Expanded(
@@ -575,7 +528,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
                     child: const Text('Clear'),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   flex: 2,
                   child: ElevatedButton.icon(
@@ -599,8 +552,9 @@ class _PostItemScreenState extends State<PostItemScreen> {
   /// The saved entries. Single items show one name, bundles show all names.
   Widget _buildSavedWants() {
     if (_wants.isEmpty) {
-      return const _HintBox(
-        text: 'Nothing listed yet. Add what you would like in return, '
+      return const InfoBanner(
+        icon: Icons.info_outline_rounded,
+        message: 'Nothing listed yet. Add what you would like in return, '
             'or turn on outside wants below.',
       );
     }
@@ -609,7 +563,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
       children: [
         for (final entry in _wants)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: _WantTile(
               names: entry,
               onRemove: _submitting
@@ -627,29 +581,29 @@ class _PostItemScreenState extends State<PostItemScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          decoration: _boxDecoration(),
+        AppCard(
+          padding: EdgeInsets.zero,
           child: SwitchListTile(
             value: _acceptsOutside,
             onChanged: _submitting
                 ? null
                 : (value) => setState(() => _acceptsOutside = value),
-            title: const Text(
+            title: Text(
               'Also accept outside wants',
-              style: TextStyle(fontWeight: FontWeight.w700, color: kOmniInk),
+              style: context.texts.titleSmall,
             ),
-            subtitle: const Text(
+            subtitle: Text(
               'Allow offers for items not listed above',
-              style: TextStyle(color: kOmniMuted, fontSize: 13),
+              style: context.texts.bodySmall,
             ),
           ),
         ),
         if (needsWantOrToggle)
-          const Padding(
-            padding: EdgeInsets.only(top: 8, left: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm, left: AppSpacing.xs),
             child: Text(
               'Add a wanted item, or turn this on, so people can make offers.',
-              style: TextStyle(color: kOmniMuted, fontSize: 12),
+              style: context.texts.bodySmall,
             ),
           ),
       ],
@@ -657,91 +611,48 @@ class _PostItemScreenState extends State<PostItemScreen> {
   }
 
   Widget _buildSubmitBar() {
+    final colors = context.colors;
     final count = _selectedIds.length;
     final label = count == 0
         ? 'Post items'
         : 'Post $count ${count == 1 ? 'item' : 'items'}';
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: SizedBox(
-          height: 52,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           child: ElevatedButton(
             onPressed: _submitting ? null : _submit,
             child: _submitting
-                ? const SizedBox(
+                ? SizedBox(
               height: 22,
               width: 22,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                color: AppColors.onPrimary,
+                color: colors.onSecondary,
               ),
             )
-                : Text(
-              label,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
+                : Text(label),
           ),
         ),
       ),
     );
   }
-
-  BoxDecoration _boxDecoration() => BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(14),
-    border: Border.all(color: const Color(0xFFD9E0EA)),
-  );
 }
 
 // -----------------------------------------------------------------------------
 // Small widgets
 // -----------------------------------------------------------------------------
-
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: kOmniInk,
-      ),
-    );
-  }
-}
-
-class _HintBox extends StatelessWidget {
-  const _HintBox({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFD9E0EA)),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(color: kOmniMuted, fontSize: 13),
-      ),
-    );
-  }
-}
 
 class _SelectedItemTile extends StatelessWidget {
   const _SelectedItemTile({required this.item, required this.onRemove});
@@ -751,23 +662,21 @@ class _SelectedItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-      ),
+    final texts = context.texts;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.sm),
       child: Row(
         children: [
           SizedBox(
             width: 56,
             height: 56,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               child: ItemPhoto(url: item.coverUrl, iconSize: 22),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -776,23 +685,17 @@ class _SelectedItemTile extends StatelessWidget {
                   item.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: kOmniInk,
-                  ),
+                  style: texts.titleSmall,
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  item.condition.label,
-                  style: const TextStyle(color: kOmniMuted, fontSize: 12),
-                ),
+                Text(item.condition.label, style: texts.bodySmall),
               ],
             ),
           ),
           IconButton(
             tooltip: 'Remove from post',
             onPressed: onRemove,
-            icon: const Icon(Icons.close, color: kOmniMuted),
+            icon: const Icon(Icons.close_rounded),
           ),
         ],
       ),
@@ -810,14 +713,16 @@ class _WantTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final texts = context.texts;
     final isBundle = names.length > 1;
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.primary.withOpacity(0.15)),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.md,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -826,52 +731,30 @@ class _WantTile extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(AppRadius.md),
             ),
             child: Icon(
               isBundle ? Icons.layers_rounded : Icons.sell_outlined,
               size: 20,
-              color: AppColors.primary,
+              color: colors.primary,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   isBundle ? 'Bundle · ${names.length} items' : 'Single item',
-                  style: const TextStyle(
-                    color: kOmniMuted,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: texts.bodySmall,
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: AppSpacing.sm),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
                   children: [
-                    for (final name in names)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          name,
-                          style: const TextStyle(
-                            color: kOmniInk,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
+                    for (final name in names) StatusChip(label: name),
                   ],
                 ),
               ],
@@ -880,7 +763,7 @@ class _WantTile extends StatelessWidget {
           IconButton(
             tooltip: 'Remove',
             onPressed: onRemove,
-            icon: const Icon(Icons.close_rounded, color: kOmniMuted),
+            icon: const Icon(Icons.close_rounded),
           ),
         ],
       ),

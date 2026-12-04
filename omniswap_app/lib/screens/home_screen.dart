@@ -5,13 +5,15 @@ import '../models/trade_match.dart';
 import '../services/profile_service.dart';
 import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
-import '../theme/omni_colors.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
+import '../widgets/omni_bottom_bar.dart';
 import 'all_listings_screen.dart';
 import 'post_details_screen.dart';
 
-// Other screens import the kOmni* colours from this file, so re-export them.
-export '../theme/omni_colors.dart';
+/// Room under the scroll content, so the last row clears the bottom bar.
+const double _bottomClearance = 110;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -32,7 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, List<TradeMatch>> _matchesByItemId = {};
   bool _loadingListings = true;
 
-  // Signed photo URLs, keyed by storage path.
+  /// Signed photo URLs, keyed by storage path.
   final Map<String, String> _urlByPath = {};
 
   // Find Trade
@@ -42,13 +44,15 @@ class _HomeScreenState extends State<HomeScreen> {
   String _resultsTitle = '';
   List<TradeMatch> _results = [];
 
+  // Profile
   String? _avatarUrl;
+  String _displayName = '';
 
   @override
   void initState() {
     super.initState();
     _loadListings();
-    _loadAvatar();
+    _loadProfile();
   }
 
   @override
@@ -57,13 +61,16 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _loadAvatar() async {
+  Future<void> _loadProfile() async {
     try {
       final profile = await _profileService.fetchMyProfile();
       if (!mounted) return;
-      setState(() => _avatarUrl = profile.avatarUrl);
+      setState(() {
+        _avatarUrl = profile.avatarUrl;
+        _displayName = profile.displayName;
+      });
     } catch (_) {
-      // Keep the default icon if the profile can't be loaded.
+      // Keep the default avatar if the profile can't be loaded.
     }
   }
 
@@ -100,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   Future<void> _loadListings() async {
@@ -212,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (newSelectedId == null && typedWant.isNotEmpty) {
       _showMessage(
-        'That item is not one of your posted items, so I HAVE was cleared.',
+        'That item is not one of your posted items, so "I have" was cleared.',
       );
     }
 
@@ -248,6 +255,22 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _onTab(OmniTab tab) {
+    switch (tab) {
+      case OmniTab.home:
+        break;
+      case OmniTab.browse:
+        Navigator.pushNamed(context, '/browse');
+        break;
+      case OmniTab.inventory:
+        Navigator.pushNamed(context, '/inventory');
+        break;
+      case OmniTab.trades:
+        Navigator.pushNamed(context, '/trades');
+        break;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
@@ -255,32 +278,20 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kOmniBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        title: const Text(
-          'OmniSwap',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
+        title: const Text('OmniSwap'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_none_rounded, color: kOmniInk),
+            tooltip: 'Notifications',
+            icon: const Icon(Icons.notifications_none_rounded),
             onPressed: () => Navigator.pushNamed(context, '/notifications'),
           ),
+          const ThemeToggleButton(),
           IconButton(
             tooltip: 'Profile',
-            onPressed: () =>
-                Navigator.pushNamed(context, '/profile').then((_) => _loadAvatar()),
-            icon: CircleAvatar(
-              radius: 16,
-              backgroundColor: kOmniBg,
-              backgroundImage:
-              _avatarUrl != null ? NetworkImage(_avatarUrl!) : null,
-              child: _avatarUrl == null
-                  ? const Icon(Icons.account_circle_outlined, color: kOmniInk)
-                  : null,
-            ),
+            onPressed: () => Navigator.pushNamed(context, '/profile')
+                .then((_) => _loadProfile()),
+            icon: AppAvatar(name: _displayName, url: _avatarUrl, radius: 16),
           ),
         ],
       ),
@@ -288,7 +299,12 @@ class _HomeScreenState extends State<HomeScreen> {
         onRefresh: _loadListings,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.lg,
+            AppSpacing.lg,
+            _bottomClearance,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -296,12 +312,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
               // Results appear only after Find Trade has run.
               if (_hasSearched) ...[
-                const SizedBox(height: 24),
-                _SectionHeader(
-                  title: 'Results',
-                  subtitle: _resultsTitle,
-                ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.xl),
+                SectionHeader(title: 'Results', subtitle: _resultsTitle),
+                const SizedBox(height: AppSpacing.md),
                 _CardRow(
                   matches: _results,
                   emptyText: 'No trades or cycles found right now.',
@@ -311,12 +324,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
 
-              const SizedBox(height: 24),
-              _SectionHeader(
+              const SizedBox(height: AppSpacing.xl),
+              SectionHeader(
                 title: 'Matches for you',
-                onSeeAll: () => _openSeeAll('Matches for you', _matchPosts),
+                actionLabel: 'See all',
+                onAction: () => _openSeeAll('Matches for you', _matchPosts),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               _CardRow(
                 matches: _matchPosts,
                 emptyText: _myItems.isEmpty
@@ -329,164 +343,102 @@ class _HomeScreenState extends State<HomeScreen> {
 
               // Offers sent to you are not built yet, so this section stays
               // empty rather than showing unrelated listings.
-              const SizedBox(height: 24),
-              const _SectionHeader(title: 'Offers for you'),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.xl),
+              const SectionHeader(title: 'Offers for you'),
+              const SizedBox(height: AppSpacing.md),
               const _EmptyRow(text: 'Offers sent to you will appear here.'),
             ],
           ),
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: kOmniYellow,
-        elevation: 2,
         onPressed: () =>
             Navigator.pushNamed(context, '/add-item').then((_) => _loadListings()),
-        child: const Icon(Icons.add, color: kOmniInk, size: 30),
+        child: const Icon(Icons.add, size: 30),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-      bottomNavigationBar: _buildBottomBar(),
+      bottomNavigationBar: OmniBottomBar(
+        selected: OmniTab.home,
+        onSelect: _onTab,
+      ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Swap card: I HAVE / I WANT / swap / Find Trade
+  // Swap card: I have / I want / swap / Find Trade
   // ---------------------------------------------------------------------------
 
   Widget _buildSwapCard() {
     final items = _myItems;
+    final colors = context.colors;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: _cardDecoration(),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'What do you want to swap?',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: kOmniInk,
-            ),
+            style: context.texts.titleLarge,
           ),
-          const SizedBox(height: 16),
-          const _FieldLabel('I HAVE'),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.lg),
+          const SectionLabel('I have'),
+          const SizedBox(height: AppSpacing.sm),
           DropdownButtonFormField<String>(
             value: _selectedItem?.itemId,
             isExpanded: true,
-            decoration: _inputDecoration(
-              hint: _loadingListings
+            decoration: InputDecoration(
+              hintText: _loadingListings
                   ? 'Loading your items...'
                   : items.isEmpty
                   ? 'Post an item first'
                   : 'Select an item',
             ),
-            items: items
-                .map(
-                  (item) => DropdownMenuItem<String>(
-                value: item.itemId,
-                child: Text(
-                  item.displayTitle,
-                  overflow: TextOverflow.ellipsis,
+            items: [
+              for (final item in items)
+                DropdownMenuItem<String>(
+                  value: item.itemId,
+                  child: Text(
+                    item.displayTitle,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            )
-                .toList(),
+            ],
             onChanged: items.isEmpty
                 ? null
                 : (value) => setState(() => _selectedItemId = value),
           ),
-          const SizedBox(height: 14),
-          const _FieldLabel('I WANT'),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.md),
+          const SectionLabel('I want'),
+          const SizedBox(height: AppSpacing.sm),
           TextField(
             controller: _wantController,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _findTrade(),
-            decoration: _inputDecoration(hint: 'Search a model, e.g. iPhone')
-                .copyWith(
-              prefixIcon: const Icon(Icons.search, color: kOmniMuted),
+            decoration: const InputDecoration(
+              hintText: 'Search a model, e.g. iPhone',
+              prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: AppSpacing.xs),
           Center(
             child: IconButton(
               tooltip: 'Swap',
               onPressed: _swapFields,
-              icon: const Icon(Icons.swap_vert_rounded, color: kOmniInk),
+              icon: Icon(Icons.swap_vert_rounded, color: colors.onSurface),
             ),
           ),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kOmniYellow,
-                foregroundColor: kOmniInk,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+          ElevatedButton(
+            onPressed: _searching ? null : _findTrade,
+            child: _searching
+                ? SizedBox(
+              height: 22,
+              width: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: colors.onSecondary,
               ),
-              onPressed: _searching ? null : _findTrade,
-              child: _searching
-                  ? const SizedBox(
-                height: 22,
-                width: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: kOmniInk,
-                ),
-              )
-                  : const Text(
-                'Find Trade',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Bottom navigation (Post button is the docked yellow FAB)
-  // ---------------------------------------------------------------------------
-
-  Widget _buildBottomBar() {
-    return BottomAppBar(
-      shape: const CircularNotchedRectangle(),
-      notchMargin: 8,
-      color: Colors.white,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _NavItem(
-            icon: Icons.home_rounded,
-            label: 'Home',
-            selected: true,
-            onTap: () {},
-          ),
-          _NavItem(
-            icon: Icons.grid_view_rounded,
-            label: 'Browse',
-            onTap: () => Navigator.pushNamed(context, '/browse'),
-          ),
-          const SizedBox(width: 56), // space for the docked FAB
-          _NavItem(
-            icon: Icons.shopping_cart_outlined,
-            label: 'Inventory',
-            onTap: () => Navigator.pushNamed(context, '/inventory'),
-          ),
-          _NavItem(
-            icon: Icons.swap_horiz_rounded,
-            label: 'Trades',
-            onTap: () => Navigator.pushNamed(context, '/trades'),
+            )
+                : const Text('Find Trade'),
           ),
         ],
       ),
@@ -495,116 +447,8 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 // -----------------------------------------------------------------------------
-// Helpers and widgets
+// Small widgets
 // -----------------------------------------------------------------------------
-
-BoxDecoration _cardDecoration() => BoxDecoration(
-  color: Colors.white,
-  borderRadius: BorderRadius.circular(16),
-  boxShadow: [
-    BoxShadow(
-      color: Colors.black.withOpacity(0.05),
-      blurRadius: 12,
-      offset: const Offset(0, 4),
-    ),
-  ],
-);
-
-InputDecoration _inputDecoration({required String hint}) => InputDecoration(
-  hintText: hint,
-  filled: true,
-  fillColor: kOmniBg,
-  isDense: true,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-  border: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: BorderSide.none,
-  ),
-  enabledBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: BorderSide.none,
-  ),
-  focusedBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: kOmniInk, width: 1.2),
-  ),
-);
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.subtitle, this.onSeeAll});
-
-  final String title;
-  final String? subtitle;
-
-  /// When set, a "See all" button is shown on the right.
-  final VoidCallback? onSeeAll;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: kOmniInk,
-                ),
-              ),
-              if (subtitle != null && subtitle!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: kOmniMuted, fontSize: 12),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (onSeeAll != null)
-          TextButton(
-            onPressed: onSeeAll,
-            style: TextButton.styleFrom(
-              foregroundColor: kOmniBlue,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              visualDensity: VisualDensity.compact,
-            ),
-            child: const Text(
-              'See all',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _FieldLabel extends StatelessWidget {
-  const _FieldLabel(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 11,
-        letterSpacing: 0.8,
-        fontWeight: FontWeight.w600,
-        color: kOmniMuted,
-      ),
-    );
-  }
-}
 
 /// A horizontal row of listing cards, with loading and empty states.
 class _CardRow extends StatelessWidget {
@@ -622,15 +466,14 @@ class _CardRow extends StatelessWidget {
   final String? Function(PostListing post) urlFor;
   final ValueChanged<PostListing> onTap;
 
-  static const double _height = 200;
-  static const double _cardWidth = 165;
+  static const double _rowHeight = 200;
 
   @override
   Widget build(BuildContext context) {
     if (loading) {
       return const SizedBox(
-        height: _height,
-        child: Center(child: CircularProgressIndicator(color: kOmniBlue)),
+        height: _rowHeight,
+        child: Center(child: CircularProgressIndicator()),
       );
     }
     if (matches.isEmpty) {
@@ -638,12 +481,12 @@ class _CardRow extends StatelessWidget {
     }
 
     return SizedBox(
-      height: _height,
+      height: _rowHeight,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         clipBehavior: Clip.none,
         itemCount: matches.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
         itemBuilder: (context, index) {
           final match = matches[index];
           final post = match.post;
@@ -651,7 +494,7 @@ class _CardRow extends StatelessWidget {
             post: post,
             imageUrl: urlFor(post),
             cycleLength: match.cycleLength,
-            width: _cardWidth,
+            width: AppSizes.listingCardWidth,
             onTap: () => onTap(post),
           );
         },
@@ -660,6 +503,7 @@ class _CardRow extends StatelessWidget {
   }
 }
 
+/// A full-width card with one line of muted text, for empty sections.
 class _EmptyRow extends StatelessWidget {
   const _EmptyRow({required this.text});
 
@@ -667,62 +511,14 @@ class _EmptyRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      height: 110,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kOmniBlue.withOpacity(0.3)),
-      ),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: kOmniMuted, fontSize: 13),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.selected = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected ? kOmniInk : kOmniMuted;
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: SizedBox(
-        width: 64,
-        height: 56,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 22, color: color),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                color: color,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-              ),
-            ),
-          ],
+      child: AppCard(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: context.texts.bodySmall,
         ),
       ),
     );

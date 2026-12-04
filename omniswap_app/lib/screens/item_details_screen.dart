@@ -7,9 +7,9 @@ import '../config/app_limits.dart';
 import '../models/inventory_item.dart';
 import '../models/item_condition.dart';
 import '../services/item_service.dart';
-import '../widgets/item_photo.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/photo_picker.dart';
-import 'home_screen.dart'; // kOmniYellow, kOmniInk, kOmniMuted, kOmniBg
 
 /// One photo on the details screen. An existing photo has a storage path.
 /// A photo picked in this session has only bytes until save uploads it.
@@ -83,7 +83,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   void _startEditing() {
@@ -190,70 +190,69 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     final canEdit = _editing && !_saving;
 
     return Scaffold(
-      backgroundColor: kOmniBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: Text(
-          _editing ? 'Edit Item' : 'Item Details',
-          style: const TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
+        title: Text(_editing ? 'Edit Item' : 'Item Details'),
         actions: [
           if (!_editing && !_locked)
-            TextButton(
-              onPressed: _startEditing,
-              child: const Text(
-                'Edit',
-                style: TextStyle(color: kOmniInk, fontWeight: FontWeight.w700),
-              ),
-            ),
+            TextButton(onPressed: _startEditing, child: const Text('Edit')),
         ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_locked) _buildLockedNotice(),
+              if (_locked) ...[
+                const InfoBanner(
+                  icon: Icons.lock_outline_rounded,
+                  message: "This item is in a post, so it can't be edited. "
+                      'Remove the post to make changes.',
+                  highlighted: true,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
               _buildPhotos(canEdit),
-              const SizedBox(height: 20),
-              const _Label('Title'),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.xl),
+              const FieldLabel('Title'),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _titleController,
                 enabled: canEdit,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: _decoration(hint: 'Item title'),
+                decoration: const InputDecoration(hintText: 'Item title'),
               ),
-              const SizedBox(height: 20),
-              const _Label('Condition'),
-              const SizedBox(height: 8),
-              _buildConditionChips(canEdit),
-              const SizedBox(height: 20),
-              const _Label('Description'),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.xl),
+              const FieldLabel('Condition'),
+              const SizedBox(height: AppSpacing.sm),
+              ConditionPicker(
+                value: _condition,
+                onChanged: canEdit
+                    ? (c) => setState(() => _condition = c)
+                    : null,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              const FieldLabel('Description'),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _descriptionController,
                 enabled: canEdit,
                 minLines: 3,
                 maxLines: 5,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: _decoration(hint: 'Add a description'),
+                decoration: const InputDecoration(
+                  hintText: 'Add a description',
+                ),
               ),
-              const SizedBox(height: 20),
-              const Row(
+              const SizedBox(height: AppSpacing.xl),
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _Label('Manufacture year'),
-                  Text(
-                    'Optional',
-                    style: TextStyle(color: kOmniMuted, fontSize: 12),
-                  ),
+                  const FieldLabel('Manufacture year'),
+                  Text('Optional', style: context.texts.bodySmall),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _yearController,
                 enabled: canEdit,
@@ -262,10 +261,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(4),
                 ],
-                decoration: _decoration(hint: 'e.g. 2021'),
+                decoration: const InputDecoration(hintText: 'e.g. 2021'),
               ),
               if (_editing) ...[
-                const SizedBox(height: 32),
+                const SizedBox(height: AppSpacing.xxl),
                 _buildActionButtons(),
               ],
             ],
@@ -275,41 +274,16 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     );
   }
 
-  Widget _buildLockedNotice() {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kOmniYellow, width: 1.5),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.lock_outline, color: kOmniInk, size: 20),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              "This item is in a post, so it can't be edited. "
-                  'Remove the post to make changes.',
-              style: TextStyle(color: kOmniMuted, fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildPhotos(bool canEdit) {
     return _editing ? _buildPhotoEditor(canEdit) : _buildCarousel();
   }
 
-  /// View mode: a large swipeable carousel.
+  /// View mode: a large swipeable carousel with dots.
   Widget _buildCarousel() {
     return Column(
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           child: SizedBox(
             height: 260,
             width: double.infinity,
@@ -324,14 +298,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
             ),
           ),
         ),
-        if (_photos.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              '${_photoIndex + 1}/${_photos.length}',
-              style: const TextStyle(color: kOmniMuted, fontSize: 12),
-            ),
-          ),
+        if (_photos.length > 1) ...[
+          const SizedBox(height: AppSpacing.sm),
+          PageDots(count: _photos.length, index: _photoIndex),
+        ],
       ],
     );
   }
@@ -346,231 +316,72 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const _Label('Photos'),
+            const FieldLabel('Photos'),
             Text(
               '${_photos.length}/$kMaxPhotosPerItem',
-              style: const TextStyle(color: kOmniMuted, fontSize: 12),
+              style: context.texts.bodySmall,
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: AppSpacing.sm),
         SizedBox(
           height: 86,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.only(top: 6, right: 6),
             itemCount: _photos.length + (canAdd ? 1 : 0),
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
             itemBuilder: (context, index) {
               if (index == _photos.length) {
-                return _AddPhotoTile(onTap: _addPhoto);
+                return AddPhotoTile(onTap: _addPhoto);
               }
-              return _EditPhotoTile(
-                draft: _photos[index],
+              final draft = _photos[index];
+              return RemovablePhotoTile(
                 onRemove: canEdit ? () => _removePhoto(index) : null,
+                child: draft.isNew
+                    ? Image.memory(draft.bytes!, fit: BoxFit.cover)
+                    : ItemPhoto(url: draft.url, iconSize: 20),
               );
             },
           ),
         ),
-        const SizedBox(height: 6),
-        const Text(
+        const SizedBox(height: AppSpacing.xs),
+        Text(
           'The first photo is the cover.',
-          style: TextStyle(color: kOmniMuted, fontSize: 12),
+          style: context.texts.bodySmall,
         ),
-      ],
-    );
-  }
-
-  Widget _buildConditionChips(bool canEdit) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final condition in ItemCondition.values)
-          ChoiceChip(
-            label: Text(condition.label),
-            selected: _condition == condition,
-            onSelected: canEdit
-                ? (_) => setState(() => _condition = condition)
-                : null,
-            showCheckmark: false,
-            selectedColor: kOmniYellow,
-            backgroundColor: Colors.white,
-            side: BorderSide(
-              color: _condition == condition
-                  ? kOmniYellow
-                  : const Color(0xFFD9E0EA),
-            ),
-            labelStyle: TextStyle(
-              color: kOmniInk,
-              fontWeight: _condition == condition
-                  ? FontWeight.w700
-                  : FontWeight.w400,
-            ),
-          ),
       ],
     );
   }
 
   Widget _buildActionButtons() {
+    final colors = context.colors;
+
     return Row(
       children: [
         Expanded(
           child: OutlinedButton(
             onPressed: _saving ? null : _cancelEditing,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: kOmniInk,
-              side: const BorderSide(color: Color(0xFFD9E0EA)),
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
             child: const Text('Cancel'),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
           child: ElevatedButton(
             onPressed: _saving ? null : _save,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: kOmniYellow,
-              foregroundColor: kOmniInk,
-              elevation: 0,
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
             child: _saving
-                ? const SizedBox(
+                ? SizedBox(
               height: 22,
               width: 22,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                color: kOmniInk,
+                color: colors.onSecondary,
               ),
             )
-                : const Text(
-              'Save changes',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
+                : const Text('Save changes'),
           ),
         ),
       ],
-    );
-  }
-
-  InputDecoration _decoration({required String hint}) => InputDecoration(
-    hintText: hint,
-    filled: true,
-    fillColor: Colors.white,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: Color(0xFFD9E0EA)),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: Color(0xFFD9E0EA)),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: kOmniInk, width: 1.2),
-    ),
-  );
-}
-
-class _EditPhotoTile extends StatelessWidget {
-  const _EditPhotoTile({required this.draft, required this.onRemove});
-
-  final _PhotoDraft draft;
-  final VoidCallback? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final image = draft.isNew
-        ? Image.memory(draft.bytes!, fit: BoxFit.cover)
-        : ItemPhoto(url: draft.url, iconSize: 20);
-
-    return SizedBox(
-      width: 80,
-      height: 80,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: image,
-            ),
-          ),
-          Positioned(
-            top: -6,
-            right: -6,
-            child: GestureDetector(
-              onTap: onRemove,
-              child: const CircleAvatar(
-                radius: 11,
-                backgroundColor: kOmniInk,
-                child: Icon(Icons.close, size: 14, color: Colors.white),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AddPhotoTile extends StatelessWidget {
-  const _AddPhotoTile({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 80,
-        height: 80,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFB8C4D6), width: 1.5),
-        ),
-        child: const Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.add_a_photo_outlined, color: kOmniInk),
-            SizedBox(height: 4),
-            Text(
-              'Add photo',
-              style: TextStyle(fontSize: 11, color: kOmniMuted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: kOmniInk,
-      ),
     );
   }
 }

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../theme/omni_colors.dart';
-import '../widgets/item_photo.dart';
+import '../models/trade_summary.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import 'verify_item_screen.dart';
 
 /// The trade page: shows my trade code and the items in the trade.
@@ -165,16 +166,7 @@ class _TradeScreenState extends State<TradeScreen> {
     final data = _data;
 
     return Scaffold(
-      backgroundColor: kOmniBg,
-      appBar: AppBar(
-        backgroundColor: kOmniSurface,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'Trade',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Trade')),
       body: _buildBody(data),
       bottomNavigationBar:
       data != null && data.canVerify ? _buildVerifyBar(data) : null,
@@ -186,15 +178,7 @@ class _TradeScreenState extends State<TradeScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null && data == null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!, style: const TextStyle(color: kOmniMuted)),
-            TextButton(onPressed: _load, child: const Text('Retry')),
-          ],
-        ),
-      );
+      return ErrorState(message: _error!, onRetry: _load);
     }
     if (data == null) return const SizedBox.shrink();
 
@@ -202,86 +186,44 @@ class _TradeScreenState extends State<TradeScreen> {
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
           _buildHeader(data),
-          const SizedBox(height: 16),
-          _buildAcceptedBanner(),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
+          const _AcceptedBanner(),
+          const SizedBox(height: AppSpacing.lg),
           _buildCodeCard(data.code),
-          const SizedBox(height: 24),
-          const Text(
-            'Exchanges tracked one by one',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: kOmniInk,
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.xl),
+          Text('Items in this trade', style: context.texts.titleMedium),
+          const SizedBox(height: AppSpacing.md),
           for (final exchange in data.exchanges) ...[
             _buildExchangeCard(exchange, data),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.md),
           ],
           if (data.isActive && data.iVerified)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                'You have verified your items. Waiting for the other person.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: kOmniMuted, fontSize: 12),
-              ),
+            const InfoBanner(
+              icon: Icons.hourglass_bottom_rounded,
+              message: 'You have verified your items. '
+                  'Waiting for the other person.',
             ),
         ],
       ),
     );
   }
 
-  /// "Trade #3F2A" heading and the status pill.
+  /// "Trade #3F2A" heading and the status chip.
   Widget _buildHeader(_TradeData data) {
     return Row(
       children: [
         Expanded(
           child: Text(
             'Trade #${widget.tradeId.substring(0, 4).toUpperCase()}',
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: kOmniInk,
-            ),
+            style: context.texts.headlineMedium,
           ),
         ),
-        _StatusPill(
-          label: _statusText(data.status),
-          background: kOmniSelectedBg,
-          foreground: kOmniBlue,
-        ),
+        const SizedBox(width: AppSpacing.sm),
+        TradeStatusChip(TradeStatus.fromDb(data.status)),
       ],
-    );
-  }
-
-  Widget _buildAcceptedBanner() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: kOmniSelectedBg,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.check_circle_outline, color: kOmniBlue),
-          SizedBox(width: 10),
-          Text(
-            'Offer Accepted',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: kOmniInk,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -289,49 +231,23 @@ class _TradeScreenState extends State<TradeScreen> {
   Widget _buildCodeCard(String code) {
     final chars = code.isEmpty ? List.filled(6, '-') : code.split('');
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: _cardBox,
+    return AppCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'TRADE CODE',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: kOmniMuted,
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SectionLabel('Trade code'),
+          const SizedBox(height: AppSpacing.md),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              for (final ch in chars)
-                Container(
-                  width: 40,
-                  height: 50,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: kOmniSelectedBg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: kOmniBorder),
-                  ),
-                  child: Text(
-                    ch.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: kOmniBlue,
-                    ),
-                  ),
-                ),
+              for (final ch in chars) CodeBox(char: ch, width: 40, height: 50),
             ],
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Show this code at meetup',
-            style: TextStyle(fontSize: 12, color: kOmniMuted),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Show this code at the meetup',
+            textAlign: TextAlign.center,
+            style: context.texts.bodySmall,
           ),
         ],
       ),
@@ -340,23 +256,22 @@ class _TradeScreenState extends State<TradeScreen> {
 
   /// One item in the trade, with who gives it to whom and its state.
   Widget _buildExchangeCard(_Exchange exchange, _TradeData data) {
-    final state = _exchangeState(exchange, data);
-    final done = state != 'Waiting';
+    final texts = context.texts;
+    final state = data.stateOf(exchange);
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: _cardBox,
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.sm),
       child: Row(
         children: [
           SizedBox(
             width: 52,
             height: 52,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               child: ItemPhoto(url: exchange.url, iconSize: 22),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -365,97 +280,94 @@ class _TradeScreenState extends State<TradeScreen> {
                   exchange.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: kOmniInk,
-                  ),
+                  style: texts.titleSmall,
                 ),
                 const SizedBox(height: 2),
                 Text(
                   '${exchange.fromName} to ${exchange.toName}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kOmniMuted, fontSize: 12),
+                  style: texts.bodySmall,
                 ),
               ],
             ),
           ),
-          done
-              ? _StatusPill(
-            label: state,
-            background: kOmniSelectedBg,
-            foreground: kOmniBlue,
-          )
-              : _StatusPill(
-            label: state,
-            background: kOmniYellow,
-            foreground: kOmniInk,
-          ),
+          const SizedBox(width: AppSpacing.sm),
+          StatusChip(label: state.label, tone: state.tone),
         ],
       ),
     );
   }
 
-  /// The yellow "Meet and Verify" button pinned to the bottom.
+  /// The "Meet and verify" button, pinned to the bottom.
   Widget _buildVerifyBar(_TradeData data) {
-    return Container(
-      color: kOmniSurface,
+    final colors = context.colors;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          child: SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: () => _openVerify(data),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kOmniYellow,
-                foregroundColor: kOmniInk,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                'Meet and Verify',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-              ),
-            ),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
+          child: ElevatedButton(
+            onPressed: () => _openVerify(data),
+            child: const Text('Meet and verify'),
           ),
         ),
       ),
     );
   }
-
-  /// Waiting until the trade completes. An item I receive shows Received
-  /// once I have verified it.
-  static String _exchangeState(_Exchange exchange, _TradeData data) {
-    if (data.status == 'completed') return 'Done';
-    if (exchange.receiverId == data.myId && data.iVerified) return 'Received';
-    return 'Waiting';
-  }
-
-  static String _statusText(String status) {
-    switch (status) {
-      case 'proposed':
-      case 'pending':
-        return 'In Progress';
-      case 'completed':
-        return 'Completed';
-      case 'cancelled':
-        return 'Cancelled';
-      case 'expired':
-        return 'Expired';
-      default:
-        return status;
-    }
-  }
 }
 
 // -----------------------------------------------------------------------------
-// Data holders and small widgets
+// Small widgets and data holders
 // -----------------------------------------------------------------------------
+
+/// Confirms that the trade was accepted. Uses the theme's success colours.
+class _AcceptedBanner extends StatelessWidget {
+  const _AcceptedBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.semantic;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: semantic.successContainer,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle_outline_rounded, color: semantic.success),
+          const SizedBox(width: AppSpacing.md),
+          Text('Offer accepted', style: context.texts.titleSmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// Where an item stands in the trade, as shown on its row.
+enum _ExchangeState {
+  waiting('Waiting', ChipTone.accent),
+  received('Received', ChipTone.success),
+  done('Done', ChipTone.success);
+
+  const _ExchangeState(this.label, this.tone);
+
+  final String label;
+  final ChipTone tone;
+}
 
 /// Everything the screen shows, loaded once.
 class _TradeData {
@@ -467,6 +379,7 @@ class _TradeData {
     required this.exchanges,
   });
 
+  /// Raw trade_status value from the database.
   final String status;
   final String myId;
 
@@ -487,6 +400,14 @@ class _TradeData {
 
   /// Show Meet and Verify only while the trade is open and I have items to receive.
   bool get canVerify => isActive && !iVerified && incoming.isNotEmpty;
+
+  _ExchangeState stateOf(_Exchange exchange) {
+    if (status == 'completed') return _ExchangeState.done;
+    if (exchange.receiverId == myId && iVerified) {
+      return _ExchangeState.received;
+    }
+    return _ExchangeState.waiting;
+  }
 }
 
 /// One item moving from one person to the other.
@@ -505,41 +426,3 @@ class _Exchange {
   final String toName;
   final String receiverId;
 }
-
-/// Small rounded label used for the trade status and each exchange state.
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.label,
-    required this.background,
-    required this.foreground,
-  });
-
-  final String label;
-  final Color background;
-  final Color foreground;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: foreground,
-        ),
-      ),
-    );
-  }
-}
-
-const BoxDecoration _cardBox = BoxDecoration(
-  color: kOmniSurface,
-  borderRadius: BorderRadius.all(Radius.circular(16)),
-  border: Border.fromBorderSide(BorderSide(color: kOmniBorder)),
-);

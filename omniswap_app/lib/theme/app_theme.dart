@@ -1,206 +1,193 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import 'app_dimensions.dart';
+import 'app_page_transitions.dart';
+import 'app_semantic_colors.dart';
+import 'app_text_styles.dart';
 
-/// Corner radii used across the app.
-abstract final class AppRadius {
-  static const double field = 14;
-  static const double button = 16;
-  static const double card = 20;
-  static const double chip = 20;
-  static const double hero = 28;
-}
-
-/// Spacing scale. Use these instead of raw numbers in screens.
-abstract final class AppSpacing {
-  static const double xs = 4;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 24;
-  static const double xxl = 32;
-}
-
-abstract final class AppShadows {
-  static const List<BoxShadow> card = [
-    BoxShadow(color: AppColors.shadow, blurRadius: 16, offset: Offset(0, 6)),
-  ];
-
-  static const List<BoxShadow> bar = [
-    BoxShadow(color: AppColors.shadow, blurRadius: 16, offset: Offset(0, -4)),
-  ];
-}
-
+/// Builds the app's light and dark ThemeData. This is the only place that
+/// styles buttons, inputs, app bars, sheets, dialogs and snack bars.
+/// Screens inherit all of it, so they work in both modes unchanged.
 abstract final class AppTheme {
-  static ThemeData get light {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
-      brightness: Brightness.light,
-      primary: AppColors.primary,
-      onPrimary: AppColors.onPrimary,
-      primaryContainer: AppColors.primaryTint,
-      onPrimaryContainer: AppColors.primary,
-      secondary: AppColors.accent,
-      onSecondary: AppColors.ink,
-      secondaryContainer: AppColors.accentSoft,
-      onSecondaryContainer: AppColors.ink,
-      error: AppColors.error,
-      surface: AppColors.surface,
-      onSurface: AppColors.ink,
-      onSurfaceVariant: AppColors.muted,
-      outline: AppColors.border,
-      outlineVariant: AppColors.divider,
+  static final ThemeData light = _build(_lightScheme, AppSemanticColors.light);
+  static final ThemeData dark = _build(_darkScheme, AppSemanticColors.dark);
+
+  static final ColorScheme _lightScheme = ColorScheme.light(
+    primary: AppColors.blue,
+    onPrimary: AppColors.white,
+    primaryContainer: AppColors.blueTint,
+    onPrimaryContainer: AppColors.blue,
+    secondary: AppColors.yellow,
+    onSecondary: AppColors.ink,
+    secondaryContainer: AppColors.yellowSoft,
+    onSecondaryContainer: AppColors.ink,
+    error: AppColors.danger,
+    onError: AppColors.white,
+    errorContainer: AppColors.dangerContainer,
+    onErrorContainer: AppColors.danger,
+    surface: AppColors.white,
+    onSurface: AppColors.ink,
+    onSurfaceVariant: AppColors.inkMuted,
+    surfaceContainerLow: AppColors.background,
+    surfaceContainer: AppColors.white,
+    surfaceContainerHigh: AppColors.white,
+    surfaceContainerHighest: AppColors.chip,
+    outline: AppColors.outline,
+    outlineVariant: AppColors.divider,
+  );
+
+  static final ColorScheme _darkScheme = ColorScheme.dark(
+    primary: AppColors.darkPrimary,
+    onPrimary: AppColors.white,
+    primaryContainer: AppColors.darkPrimaryContainer,
+    onPrimaryContainer: AppColors.darkPrimary,
+    secondary: AppColors.yellow,
+    onSecondary: AppColors.ink,
+    secondaryContainer: AppColors.darkYellowContainer,
+    onSecondaryContainer: AppColors.darkInk,
+    error: AppColors.darkDanger,
+    onError: AppColors.darkBackground,
+    errorContainer: AppColors.darkDangerContainer,
+    onErrorContainer: AppColors.darkDanger,
+    surface: AppColors.darkSurface,
+    onSurface: AppColors.darkInk,
+    onSurfaceVariant: AppColors.darkInkMuted,
+    surfaceContainerLow: AppColors.darkBackground,
+    surfaceContainer: AppColors.darkSurface,
+    surfaceContainerHigh: AppColors.darkSurfaceHigh,
+    surfaceContainerHighest: AppColors.darkChip,
+    outline: AppColors.darkOutline,
+    outlineVariant: AppColors.darkDivider,
+  );
+
+  static ThemeData _build(ColorScheme scheme, AppSemanticColors semantic) {
+    final textTheme = AppTextStyles.build(
+      ThemeData(useMaterial3: true).textTheme,
+      scheme,
     );
 
-    OutlineInputBorder outline(Color color, {double width = 1}) {
-      return OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        borderSide: BorderSide(color: color, width: width),
-      );
-    }
+    final buttonShape =
+    RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg));
+    const buttonMinSize = Size.fromHeight(AppSizes.buttonHeight);
 
     return ThemeData(
       useMaterial3: true,
+      brightness: scheme.brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: AppColors.background,
-      dividerTheme: const DividerThemeData(
-        color: AppColors.divider,
+      textTheme: textTheme,
+      // The page background. In light mode it equals surfaceContainerLow.
+      scaffoldBackgroundColor: scheme.surfaceContainerLow,
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant,
         thickness: 1,
         space: 1,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.onPrimary,
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: AppColors.onPrimary,
-        ),
+        titleTextStyle: textTheme.titleLarge,
+        iconTheme: IconThemeData(color: scheme.onSurface),
       ),
+      // Primary action: yellow with dark text, in both modes.
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          foregroundColor: AppColors.onPrimary,
-          disabledBackgroundColor: AppColors.primaryDisabled,
-          disabledForegroundColor: AppColors.onPrimary,
+          backgroundColor: scheme.secondary,
+          foregroundColor: scheme.onSecondary,
+          disabledBackgroundColor: scheme.secondary.withValues(alpha: 0.45),
+          disabledForegroundColor: scheme.onSecondary.withValues(alpha: 0.5),
           elevation: 0,
-          minimumSize: const Size.fromHeight(54),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.button),
-          ),
-          textStyle: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
-          ),
+          minimumSize: buttonMinSize,
+          shape: buttonShape,
+        ),
+      ),
+      // Brand action: blue with white text.
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          minimumSize: buttonMinSize,
+          shape: buttonShape,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.primary,
-          side: const BorderSide(color: AppColors.primary, width: 1.5),
-          minimumSize: const Size.fromHeight(52),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.button),
-          ),
-          textStyle: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
+          foregroundColor: scheme.onSurface,
+          side: BorderSide(color: scheme.outline),
+          minimumSize: buttonMinSize,
+          shape: buttonShape,
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.primary,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-      dropdownMenuTheme: DropdownMenuThemeData(
-        menuStyle: MenuStyle(
-          backgroundColor: const WidgetStatePropertyAll(AppColors.surface),
-          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-          elevation: const WidgetStatePropertyAll(6),
-          shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.button),
-            ),
-          ),
-        ),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.primary,
-        contentTextStyle: const TextStyle(color: AppColors.onPrimary),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.field),
-        ),
+        style: TextButton.styleFrom(foregroundColor: scheme.primary),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: scheme.surface,
         contentPadding:
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        labelStyle: const TextStyle(color: AppColors.muted),
-        floatingLabelStyle: const TextStyle(
-          color: AppColors.primary,
-          fontWeight: FontWeight.w600,
-        ),
-        hintStyle: const TextStyle(color: AppColors.mutedLight),
-        helperStyle: const TextStyle(color: AppColors.muted, fontSize: 12),
-        counterStyle: const TextStyle(color: AppColors.muted, fontSize: 12),
-        errorStyle: const TextStyle(color: AppColors.error, fontSize: 12),
-        border: outline(AppColors.border),
-        enabledBorder: outline(AppColors.border),
-        disabledBorder: outline(AppColors.divider),
-        focusedBorder: outline(AppColors.primary, width: 2),
-        errorBorder: outline(AppColors.error),
-        focusedErrorBorder: outline(AppColors.error, width: 2),
+        const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 14),
+        hintStyle:
+        textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        border: _inputBorder(scheme.outline),
+        enabledBorder: _inputBorder(scheme.outline),
+        disabledBorder: _inputBorder(scheme.outlineVariant),
+        focusedBorder: _inputBorder(scheme.primary, width: 1.5),
+        errorBorder: _inputBorder(scheme.error),
+        focusedErrorBorder: _inputBorder(scheme.error, width: 1.5),
       ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surface,
+        modalBackgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: scheme.primary,
+        contentTextStyle:
+        textTheme.bodyMedium?.copyWith(color: scheme.onPrimary),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: scheme.secondary,
+        foregroundColor: scheme.onSecondary,
+        elevation: 2,
+      ),
+      bottomAppBarTheme: BottomAppBarThemeData(
+        color: scheme.surface,
+        elevation: 8,
+      ),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FadeOnlyPageTransitionsBuilder(),
+          TargetPlatform.iOS: FadeOnlyPageTransitionsBuilder(),
+        },
+      ),
+      extensions: [semantic],
+    );
+  }
+
+  static OutlineInputBorder _inputBorder(Color color, {double width = 1}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      borderSide: BorderSide(color: color, width: width),
     );
   }
 }
 
-/// Short access to the theme: `context.colors.primary`, `context.texts.caption`.
+/// Short access to the theme: context.colors, context.texts, context.semantic.
 extension AppThemeContext on BuildContext {
   ColorScheme get colors => Theme.of(this).colorScheme;
   TextTheme get texts => Theme.of(this).textTheme;
-}
-
-/// Named text styles built on the theme's text scale.
-extension AppTextStyles on TextTheme {
-  TextStyle get pageTitle => (headlineSmall ?? const TextStyle()).copyWith(
-    fontWeight: FontWeight.w800,
-    color: AppColors.ink,
-  );
-
-  TextStyle get sectionTitle => (titleMedium ?? const TextStyle()).copyWith(
-    fontWeight: FontWeight.w700,
-    color: AppColors.ink,
-  );
-
-  TextStyle get bodyStrong => (bodyLarge ?? const TextStyle()).copyWith(
-    fontWeight: FontWeight.w600,
-    color: AppColors.ink,
-  );
-
-  TextStyle get caption => (bodyMedium ?? const TextStyle()).copyWith(
-    color: AppColors.muted,
-  );
-
-  TextStyle get dialCode => (bodyLarge ?? const TextStyle()).copyWith(
-    fontWeight: FontWeight.w700,
-    color: AppColors.primary,
-  );
-
-  TextStyle get heroTitle => (headlineMedium ?? const TextStyle()).copyWith(
-    fontWeight: FontWeight.w800,
-    color: AppColors.onPrimary,
-  );
-
-  TextStyle get heroSubtitle => (bodyMedium ?? const TextStyle()).copyWith(
-    color: AppColors.onPrimaryMuted,
-  );
+  AppSemanticColors get semantic =>
+      Theme.of(this).extension<AppSemanticColors>()!;
 }

@@ -4,7 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../controllers/profile_form_controller.dart';
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
-import '../theme/app_theme.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/profile/profile_widgets.dart';
 
 /// Shown when the user is signed in but has no profile row yet.
@@ -47,7 +48,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    showAppMessage(context, message);
   }
 
   String _errorMessage(Object error) {
@@ -94,13 +95,17 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Complete your profile')),
+      appBar: AppBar(
+        title: const Text('Complete your profile'),
+        actions: const [ThemeToggleButton()],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Form(
           key: _formKey,
-          autovalidateMode:
-          _submitted ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
+          autovalidateMode: _submitted
+              ? AutovalidateMode.onUserInteraction
+              : AutovalidateMode.disabled,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -140,33 +145,22 @@ class _AccountHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = user;
-    final name = current == null ? '' : UserService.suggestedDisplayName(current);
+    final name =
+    current == null ? '' : UserService.suggestedDisplayName(current);
     final email = current?.email ?? '';
-    final photo = current == null ? null : UserService.suggestedAvatarUrl(current);
-    final initial = name.isEmpty ? '?' : name[0].toUpperCase();
+    final photo =
+    current == null ? null : UserService.suggestedAvatarUrl(current);
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
         color: context.colors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         boxShadow: AppShadows.card,
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: context.colors.primaryContainer,
-            backgroundImage: photo == null ? null : NetworkImage(photo),
-            child: photo == null
-                ? Text(
-              initial,
-              style: context.texts.sectionTitle.copyWith(
-                color: context.colors.primary,
-              ),
-            )
-                : null,
-          ),
+          AppAvatar(name: name, url: photo, radius: 24),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
@@ -177,13 +171,13 @@ class _AccountHeader extends StatelessWidget {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.texts.bodyStrong,
+                  style: context.texts.titleSmall,
                 ),
                 Text(
                   email,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: context.texts.caption,
+                  style: context.texts.bodySmall,
                 ),
               ],
             ),
