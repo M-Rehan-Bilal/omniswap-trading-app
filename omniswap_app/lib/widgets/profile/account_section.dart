@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../services/account_service.dart';
-import '../../theme/app_colors.dart';
-import '../../theme/app_theme.dart';
-import 'profile_widgets.dart';
+import '../../theme/theme.dart';
+import '../common/common.dart';
 
 /// The Account card at the bottom of Edit profile: log out and delete.
 class AccountSection extends StatelessWidget {
@@ -21,26 +20,54 @@ class AccountSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ProfileSectionCard(
-      icon: Icons.manage_accounts_rounded,
-      title: 'Account',
-      children: [
-        _AccountTile(
-          icon: Icons.logout_rounded,
-          title: 'Log out',
-          subtitle: 'Sign out on this device',
-          enabled: !busy,
-          onTap: onLogOut,
-        ),
-        _AccountTile(
-          icon: Icons.delete_forever_rounded,
-          title: 'Delete account',
-          subtitle: 'Permanently remove your account and data',
-          danger: true,
-          enabled: !busy,
-          onTap: onDelete,
-        ),
-      ],
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        boxShadow: AppShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: context.colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+                child: Icon(Icons.manage_accounts_rounded,
+                    size: 18, color: context.colors.primary),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text('Account', style: context.texts.titleMedium),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          _AccountTile(
+            icon: Icons.logout_rounded,
+            title: 'Log out',
+            subtitle: 'Sign out on this device',
+            enabled: !busy,
+            onTap: onLogOut,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _AccountTile(
+            icon: Icons.delete_forever_rounded,
+            title: 'Delete account',
+            subtitle: 'Permanently remove your account and data',
+            danger: true,
+            enabled: !busy,
+            onTap: onDelete,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -64,20 +91,21 @@ class _AccountTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = danger ? AppColors.error : context.colors.primary;
+    final colors = context.colors;
+    final accent = danger ? colors.error : colors.primary;
     final tint = danger
-        ? AppColors.error.withOpacity(0.1)
-        : context.colors.primaryContainer;
+        ? colors.error.withValues(alpha: 0.1)
+        : colors.primaryContainer;
 
     return Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Material(
         color: danger
-            ? AppColors.error.withOpacity(0.04)
-            : AppColors.surfaceMuted,
-        borderRadius: BorderRadius.circular(AppRadius.field),
+            ? colors.error.withValues(alpha: 0.04)
+            : colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.field),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           onTap: enabled ? onTap : null,
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -88,7 +116,7 @@ class _AccountTile extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     color: tint,
-                    borderRadius: BorderRadius.circular(AppRadius.field),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
                   child: Icon(icon, size: 20, color: accent),
                 ),
@@ -99,22 +127,17 @@ class _AccountTile extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: context.texts.bodyStrong.copyWith(
-                          color: danger ? AppColors.error : AppColors.ink,
+                        style: context.texts.titleSmall?.copyWith(
+                          color: danger ? colors.error : colors.onSurface,
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: context.texts.caption.copyWith(fontSize: 13),
-                      ),
+                      Text(subtitle, style: context.texts.bodySmall),
                     ],
                   ),
                 ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: accent.withOpacity(0.7),
-                ),
+                Icon(Icons.chevron_right_rounded,
+                    color: accent.withValues(alpha: 0.7)),
               ],
             ),
           ),
@@ -136,9 +159,8 @@ Future<bool?> showLogOutSheet(
   return showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
-    backgroundColor: context.colors.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
     ),
     builder: (_) => _ConfirmSheet(
       icon: Icons.logout_rounded,
@@ -169,7 +191,8 @@ class _ConfirmSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = danger ? AppColors.error : context.colors.primary;
+    final colors = context.colors;
+    final accent = danger ? colors.error : colors.primary;
 
     return SafeArea(
       child: Padding(
@@ -183,18 +206,19 @@ class _ConfirmSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SheetIcon(icon: icon, color: accent),
+            SheetIcon(icon: icon, color: accent),
             const SizedBox(height: AppSpacing.md),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: context.texts.pageTitle.copyWith(fontSize: 20),
+              style: context.texts.titleLarge,
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: context.texts.caption,
+              style: context.texts.bodyMedium
+                  ?.copyWith(color: colors.onSurfaceVariant),
             ),
             const SizedBox(height: AppSpacing.xl),
             Row(
@@ -207,15 +231,13 @@ class _ConfirmSheet extends StatelessWidget {
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size.fromHeight(52),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.button),
-                      ),
-                    ),
+                  child: ElevatedButton(
+                    style: danger
+                        ? ElevatedButton.styleFrom(
+                      backgroundColor: colors.error,
+                      foregroundColor: colors.onError,
+                    )
+                        : null,
                     onPressed: () => Navigator.pop(context, true),
                     child: Text(confirmLabel),
                   ),
@@ -244,9 +266,8 @@ Future<bool?> showDeleteAccountSheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: context.colors.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
     ),
     builder: (_) => _DeleteAccountSheet(service: service),
   );
@@ -296,7 +317,8 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
       setState(() => _summary = summary);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loadError = 'Could not check your account. Please try again.');
+      setState(() =>
+      _loadError = 'Could not check your account. Please try again.');
     } finally {
       if (mounted) setState(() => _loadingSummary = false);
     }
@@ -321,7 +343,8 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not delete your account. Please try again.');
+        setState(() =>
+        _error = 'Could not delete your account. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _deleting = false);
@@ -330,6 +353,7 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final summary = _summary;
     final blocked = summary != null && !summary.canDelete;
     final showConfirm = !_loadingSummary && _loadError == null && !blocked;
@@ -346,30 +370,25 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SheetIcon(
-              icon: Icons.delete_forever_rounded,
-              color: AppColors.error,
-            ),
+            SheetIcon(icon: Icons.delete_forever_rounded, color: colors.error),
             const SizedBox(height: AppSpacing.md),
             Text(
               'Delete your account?',
               textAlign: TextAlign.center,
-              style: context.texts.pageTitle.copyWith(fontSize: 20),
+              style: context.texts.titleLarge,
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'This cannot be undone.',
               textAlign: TextAlign.center,
-              style: context.texts.caption,
+              style: context.texts.bodyMedium
+                  ?.copyWith(color: colors.onSurfaceVariant),
             ),
             const SizedBox(height: AppSpacing.lg),
             _buildBody(summary, blocked),
             if (showConfirm) ...[
               const SizedBox(height: AppSpacing.lg),
-              Text(
-                'Type $_keyword to confirm',
-                style: context.texts.bodyStrong,
-              ),
+              FieldLabel('Type $_keyword to confirm'),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _confirmController,
@@ -382,8 +401,8 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
                 decoration: InputDecoration(
                   hintText: _keyword,
                   suffixIcon: _typedKeyword
-                      ? const Icon(Icons.check_circle_rounded,
-                      color: AppColors.success)
+                      ? Icon(Icons.check_circle_rounded,
+                      color: context.semantic.success)
                       : null,
                 ),
               ),
@@ -393,7 +412,7 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
               _Notice(
                 icon: Icons.error_outline_rounded,
                 text: _error!,
-                color: AppColors.error,
+                color: colors.error,
               ),
             ],
             const SizedBox(height: AppSpacing.xl),
@@ -401,32 +420,30 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: _deleting ? null : () => Navigator.pop(context, false),
+                    onPressed:
+                    _deleting ? null : () => Navigator.pop(context, false),
                     child: Text(blocked ? 'Go back' : 'Cancel'),
                   ),
                 ),
                 if (!blocked) ...[
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.error,
-                        foregroundColor: Colors.white,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.error,
+                        foregroundColor: colors.onError,
                         disabledBackgroundColor:
-                        AppColors.error.withOpacity(0.3),
-                        minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.button),
-                        ),
+                        colors.error.withValues(alpha: 0.3),
+                        disabledForegroundColor: colors.onError,
                       ),
                       onPressed: _canDelete ? _delete : null,
                       child: _deleting
-                          ? const SizedBox(
+                          ? SizedBox(
                         height: 22,
                         width: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
-                          color: Colors.white,
+                          color: colors.onError,
                         ),
                       )
                           : const Text('Delete account'),
@@ -455,7 +472,7 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
           _Notice(
             icon: Icons.cloud_off_rounded,
             text: _loadError!,
-            color: AppColors.error,
+            color: context.colors.error,
           ),
           const SizedBox(height: AppSpacing.sm),
           TextButton(onPressed: _loadSummary, child: const Text('Try again')),
@@ -471,7 +488,7 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
         icon: Icons.schedule_rounded,
         text: 'You have ${_plural(n, 'trade')} in progress. Complete or cancel '
             '${n == 1 ? 'it' : 'them'} first, then come back here.',
-        color: AppColors.error,
+        color: context.colors.error,
       );
     }
 
@@ -490,7 +507,7 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
         _Impact(
           icon: Icons.inventory_2_outlined,
           text: 'Delete ${_plural(summary.unpostedItems, 'unposted item')}. '
-              'Items in past trades stay in the other person\'s history.',
+              "Items in past trades stay in the other person's history.",
         ),
       const _Impact(
         icon: Icons.history_rounded,
@@ -506,37 +523,14 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.surfaceMuted,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        color: context.colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
       child: Column(children: impacts),
     );
   }
 
-  static String _plural(int n, String word) =>
-      '$n $word${n == 1 ? '' : 's'}';
-}
-
-class _SheetIcon extends StatelessWidget {
-  const _SheetIcon({required this.icon, required this.color});
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(icon, size: 30, color: color),
-      ),
-    );
-  }
+  static String _plural(int n, String word) => '$n $word${n == 1 ? '' : 's'}';
 }
 
 class _Impact extends StatelessWidget {
@@ -555,14 +549,7 @@ class _Impact extends StatelessWidget {
           Icon(icon, size: 18, color: context.colors.primary),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 14,
-                height: 1.35,
-                color: AppColors.ink,
-              ),
-            ),
+            child: Text(text, style: context.texts.bodyMedium),
           ),
         ],
       ),
@@ -587,9 +574,9 @@ class _Notice extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(AppRadius.field),
-        border: Border.all(color: color.withOpacity(0.3)),
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -597,14 +584,7 @@ class _Notice extends StatelessWidget {
           Icon(icon, size: 18, color: color),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.35,
-                color: AppColors.ink,
-              ),
-            ),
+            child: Text(text, style: context.texts.bodyMedium),
           ),
         ],
       ),

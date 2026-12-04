@@ -3,8 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../controllers/profile_form_controller.dart';
 import '../../data/countries.dart';
-import '../../theme/app_colors.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/theme.dart';
 
 /// White card with a titled section. Every section of the profile form uses it.
 class ProfileSectionCard extends StatelessWidget {
@@ -21,12 +20,14 @@ class ProfileSectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         boxShadow: AppShadows.card,
       ),
       child: Column(
@@ -38,14 +39,14 @@ class ProfileSectionCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: context.colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(AppRadius.field),
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
-                child: Icon(icon, size: 18, color: context.colors.primary),
+                child: Icon(icon, size: 18, color: colors.primary),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
-                child: Text(title, style: context.texts.sectionTitle),
+                child: Text(title, style: context.texts.titleMedium),
               ),
             ],
           ),
@@ -142,17 +143,21 @@ class ProfileFormFields extends StatelessWidget {
                   value: controller.city,
                   isExpanded: true,
                   hint: Text(
-                    country == null ? 'Select a country first' : 'Select your city',
+                    country == null
+                        ? 'Select a country first'
+                        : 'Select your city',
                   ),
                   decoration: InputDecoration(
                     labelText: 'City',
-                    prefixIcon: Icon(Icons.location_city_rounded, color: primary),
+                    prefixIcon:
+                    Icon(Icons.location_city_rounded, color: primary),
                   ),
                   items: [
                     for (final city in ProfileFormController.citiesOf(country))
                       DropdownMenuItem<String>(value: city, child: Text(city)),
                   ],
-                  onChanged: enabled && country != null ? controller.setCity : null,
+                  onChanged:
+                  enabled && country != null ? controller.setCity : null,
                   validator: (_) => controller.validateCity(),
                 ),
                 TextFormField(
@@ -194,7 +199,8 @@ class ProfileFormFields extends StatelessWidget {
                         validator: (_) => controller.validateWhatsapp(),
                         decoration: InputDecoration(
                           labelText: 'Number',
-                          hintText: country?.phoneHint ?? 'Select a country first',
+                          hintText:
+                          country?.phoneHint ?? 'Select a country first',
                           helperText: 'Traders contact you here',
                         ),
                       ),
@@ -211,7 +217,6 @@ class ProfileFormFields extends StatelessWidget {
 }
 
 /// Always-visible country code, to the left of the phone field.
-/// It is a separate widget, so it never depends on the field's label or value.
 class CountryCodeChip extends StatelessWidget {
   const CountryCodeChip({super.key, required this.country});
 
@@ -219,6 +224,7 @@ class CountryCodeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final c = country;
     final selected = c != null;
 
@@ -227,18 +233,18 @@ class CountryCodeChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: selected ? context.colors.primaryContainer : context.colors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.field),
+        color: selected ? colors.primaryContainer : colors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
-          color: selected ? context.colors.primary : context.colors.outline,
+          color: selected ? colors.primary : colors.outline,
           width: selected ? 1.5 : 1,
         ),
       ),
       child: Text(
-        selected ? '${c.flag}  +${c.dialCode}' : '+ --',
-        style: selected
-            ? context.texts.dialCode
-            : context.texts.bodyStrong.copyWith(color: context.colors.onSurfaceVariant),
+        c == null ? '+ --' : '${c.flag}  +${c.dialCode}',
+        style: context.texts.titleSmall?.copyWith(
+          color: selected ? colors.primary : colors.onSurfaceVariant,
+        ),
       ),
     );
   }
@@ -261,19 +267,20 @@ class ProfileReadOnlyField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = context.colors.onSurfaceVariant;
+    final colors = context.colors;
 
     return TextFormField(
       initialValue: value,
       readOnly: true,
-      style: TextStyle(color: muted),
+      style: TextStyle(color: colors.onSurfaceVariant),
       decoration: InputDecoration(
         labelText: label,
         helperText: helper,
         filled: true,
-        fillColor: AppColors.surfaceMuted,
-        prefixIcon: Icon(icon, color: muted),
-        suffixIcon: Icon(Icons.lock_outline_rounded, color: muted),
+        fillColor: colors.surfaceContainerLow,
+        prefixIcon: Icon(icon, color: colors.onSurfaceVariant),
+        suffixIcon: Icon(Icons.lock_outline_rounded,
+            color: colors.onSurfaceVariant),
       ),
     );
   }
@@ -294,9 +301,11 @@ class ProfileSubmitBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: colors.surface,
         boxShadow: AppShadows.bar,
       ),
       child: SafeArea(
@@ -316,41 +325,12 @@ class ProfileSubmitBar extends StatelessWidget {
               width: 22,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                color: context.colors.onPrimary,
+                color: colors.onSecondary,
               ),
             )
                 : Text(label),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Small pill showing the rating, e.g. "★ 3.00".
-class RatingChip extends StatelessWidget {
-  const RatingChip({super.key, required this.rating});
-
-  final double rating;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: context.colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(AppRadius.chip),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.star_rounded, size: 16, color: context.colors.primary),
-          const SizedBox(width: AppSpacing.xs),
-          Text(
-            rating.toStringAsFixed(2),
-            style: context.texts.bodyStrong.copyWith(color: context.colors.primary),
-          ),
-        ],
       ),
     );
   }

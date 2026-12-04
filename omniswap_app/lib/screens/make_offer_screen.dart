@@ -4,9 +4,8 @@ import '../models/inventory_item.dart';
 import '../models/post_details.dart';
 import '../services/item_service.dart';
 import '../services/trade_service.dart' show normalizeModelKey;
-import '../theme/omni_colors.dart';
-import '../widgets/detail_widgets.dart' show SectionLabel;
-import '../widgets/item_photo.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import 'review_offer_screen.dart';
 
 /// Step 1 of making an offer: pick the items from your inventory that you
@@ -195,16 +194,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kOmniBg,
-      appBar: AppBar(
-        backgroundColor: kOmniSurface,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'Make an Offer',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Make an Offer')),
       body: _buildBody(),
       bottomNavigationBar: _ContinueBar(
         enabled: _isAcceptable,
@@ -218,82 +208,57 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null) {
-      return _CenteredMessage(
-        text: _error!,
-        actionLabel: 'Retry',
-        onAction: _load,
-      );
+    final error = _error;
+    if (error != null) {
+      return ErrorState(message: error, onRetry: _load);
     }
 
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
           _OfferingForCard(post: widget.post),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           _WantsCard(
             groups: widget.post.wantGroups,
             openToOthers: _openToOthers,
             selectedKeys: _selectedKeys,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.xl),
           Row(
             children: [
-              const Expanded(
-                child: Text(
-                  'Select from Inventory',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: kOmniInk,
-                  ),
-                ),
-              ),
+              const Expanded(child: FieldLabel('Select from inventory')),
               Text(
                 '${_selectedIds.length} selected',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: kOmniBlue,
-                ),
+                style: context.texts.labelMedium
+                    ?.copyWith(color: context.colors.primary),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           if (_inventory.isEmpty)
-            const _EmptyInventory()
-          else
-            for (final item in _inventory)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _InventoryTile(
-                  item: item,
-                  selected: _selectedIds.contains(item.id),
-                  wanted: _isWanted(item),
-                  rejected: _isRejected(item),
-                  onTap: () => _toggle(item),
-                ),
+            const InfoBanner(
+              icon: Icons.inventory_2_outlined,
+              message: 'Your inventory is empty. Add an item to make an offer.',
+            ),
+          for (final item in _inventory)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: _InventoryTile(
+                item: item,
+                selected: _selectedIds.contains(item.id),
+                wanted: _isWanted(item),
+                rejected: _isRejected(item),
+                onTap: () => _toggle(item),
               ),
-          const SizedBox(height: 2),
+            ),
+          const SizedBox(height: AppSpacing.xs),
           OutlinedButton.icon(
             onPressed: _openInventory,
             icon: const Icon(Icons.add, size: 18),
-            label: const Text(
-              'Add more item',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: kOmniInk,
-              backgroundColor: kOmniSurface,
-              side: const BorderSide(color: kOmniBorder),
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
+            label: const Text('Add more items'),
           ),
         ],
       ),
@@ -313,35 +278,26 @@ class _OfferingForCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final texts = context.texts;
     final count = post.items.length;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: kOmniBorder),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Expanded(
-                child: Text(
-                  'Offering for',
-                  style: TextStyle(color: kOmniMuted, fontSize: 12),
-                ),
-              ),
+              Expanded(child: Text('Offering for', style: texts.bodySmall)),
               Text(
                 '$count ${count == 1 ? 'item' : 'items'}',
-                style: const TextStyle(color: kOmniMuted, fontSize: 12),
+                style: texts.bodySmall,
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           for (var i = 0; i < count; i++) ...[
-            if (i > 0) const SizedBox(height: 10),
+            if (i > 0) const SizedBox(height: AppSpacing.md),
             _OfferedItemRow(item: post.items[i]),
           ],
         ],
@@ -357,17 +313,19 @@ class _OfferedItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final texts = context.texts;
+
     return Row(
       children: [
         SizedBox(
           width: 56,
           height: 56,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadius.md),
             child: ItemPhoto(url: item.coverUrl, iconSize: 22),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -376,17 +334,10 @@ class _OfferedItemRow extends StatelessWidget {
                 item.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: kOmniInk,
-                ),
+                style: texts.titleMedium,
               ),
               const SizedBox(height: 2),
-              Text(
-                item.condition.label,
-                style: const TextStyle(color: kOmniMuted, fontSize: 12),
-              ),
+              Text(item.condition.label, style: texts.bodySmall),
             ],
           ),
         ),
@@ -413,45 +364,43 @@ class _WantsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: kOmniBorder),
-      ),
+    final texts = context.texts;
+    final colors = context.colors;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionLabel('WANTS IN RETURN'),
-          const SizedBox(height: 8),
+          const SectionLabel('Wants in return'),
+          const SizedBox(height: AppSpacing.sm),
           if (groups.isEmpty)
             Text(
               openToOthers ? 'Open to any item' : 'No wants listed',
-              style: const TextStyle(color: kOmniMuted, fontSize: 13),
+              style: texts.bodySmall,
             )
           else
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
               children: [
                 for (final group in groups)
                   _WantChip(names: group, selectedKeys: selectedKeys),
               ],
             ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           Row(
             children: [
-              const Icon(Icons.info_outline, size: 16, color: kOmniMuted),
-              const SizedBox(width: 6),
+              Icon(Icons.info_outline_rounded,
+                  size: 16, color: colors.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
                   openToOthers
                       ? 'Also open to other offers'
                       : 'Only accepting the entries above. '
                       'A bundle needs all of its items.',
-                  style: const TextStyle(color: kOmniMuted, fontSize: 13),
+                  style: texts.bodySmall,
                 ),
               ),
             ],
@@ -471,22 +420,27 @@ class _WantChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final texts = context.texts;
     final keys = [for (final name in names) normalizeModelKey(name)];
     final have = keys.where(selectedKeys.contains).length;
     final matched = have == keys.length;
     final partial = have > 0 && !matched;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
-        color: matched ? kOmniSelectedBg : kOmniSurface,
-        borderRadius: BorderRadius.circular(20),
+        color: matched ? colors.primaryContainer : colors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(
           color: matched
-              ? kOmniBlue
+              ? colors.primary
               : partial
-              ? kOmniYellow
-              : kOmniBorder,
+              ? colors.secondary
+              : colors.outline,
           width: partial || matched ? 1.5 : 1,
         ),
       ),
@@ -494,24 +448,18 @@ class _WantChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (matched) ...[
-            const Icon(Icons.check, size: 14, color: kOmniBlue),
-            const SizedBox(width: 4),
+            Icon(Icons.check_rounded, size: 14, color: colors.primary),
+            const SizedBox(width: AppSpacing.xs),
           ],
           Flexible(
-            child: Text(
-              names.join(' + '),
-              style: const TextStyle(color: kOmniInk, fontSize: 13),
-            ),
+            child: Text(names.join(' + '), style: texts.bodyMedium),
           ),
           if (keys.length > 1) ...[
-            const SizedBox(width: 6),
+            const SizedBox(width: AppSpacing.sm),
             Text(
               '$have/${keys.length}',
-              style: const TextStyle(
-                color: kOmniMuted,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+              style: texts.labelMedium
+                  ?.copyWith(color: colors.onSurfaceVariant),
             ),
           ],
         ],
@@ -544,18 +492,20 @@ class _InventoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final texts = context.texts;
     final enabled = !item.isPosted;
 
     final Color fill = rejected
-        ? kOmniErrorBg
+        ? colors.errorContainer
         : selected
-        ? kOmniSelectedBg
-        : kOmniSurface;
+        ? colors.primaryContainer
+        : colors.surface;
     final Color border = rejected
-        ? kOmniError
+        ? colors.error
         : selected
-        ? kOmniBlue
-        : kOmniBorder;
+        ? colors.primary
+        : colors.outlineVariant;
 
     return Opacity(
       opacity: enabled ? 1 : 0.5,
@@ -563,37 +513,39 @@ class _InventoryTile extends StatelessWidget {
         color: fill,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: border,
-            width: selected ? 1.5 : 1,
-          ),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: border, width: selected ? 1.5 : 1),
         ),
         child: InkWell(
           onTap: enabled ? onTap : null,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 10, 12, 10),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xs,
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.md,
+            ),
             child: Row(
               children: [
                 Checkbox(
                   value: selected,
                   onChanged: enabled ? (_) => onTap() : null,
-                  activeColor: rejected ? kOmniError : kOmniBlue,
-                  checkColor: kOmniSurface,
-                  side: const BorderSide(color: kOmniMuted, width: 1.5),
+                  activeColor: rejected ? colors.error : colors.primary,
+                  checkColor: colors.onPrimary,
+                  side: BorderSide(color: colors.onSurfaceVariant, width: 1.5),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
                 ),
                 SizedBox(
                   width: 72,
                   height: 72,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                     child: ItemPhoto(url: item.coverUrl, iconSize: 28),
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -602,13 +554,9 @@ class _InventoryTile extends StatelessWidget {
                         item.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: kOmniInk,
-                        ),
+                        style: texts.titleMedium,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: AppSpacing.xs),
                       Row(
                         children: [
                           Flexible(
@@ -616,19 +564,22 @@ class _InventoryTile extends StatelessWidget {
                               enabled
                                   ? item.condition.label
                                   : 'Already in a post',
-                              style: const TextStyle(
-                                color: kOmniMuted,
-                                fontSize: 12,
-                              ),
+                              style: texts.bodySmall,
                             ),
                           ),
                           if (wanted && enabled) ...[
-                            const SizedBox(width: 8),
-                            _Tag(label: 'Wanted', color: kOmniYellow),
+                            const SizedBox(width: AppSpacing.sm),
+                            const StatusChip(
+                              label: 'Wanted',
+                              tone: ChipTone.accent,
+                            ),
                           ],
                           if (rejected) ...[
-                            const SizedBox(width: 8),
-                            _Tag(label: 'Not wanted', color: kOmniError),
+                            const SizedBox(width: AppSpacing.sm),
+                            const StatusChip(
+                              label: 'Not wanted',
+                              tone: ChipTone.danger,
+                            ),
                           ],
                         ],
                       ),
@@ -644,84 +595,8 @@ class _InventoryTile extends StatelessWidget {
   }
 }
 
-class _Tag extends StatelessWidget {
-  const _Tag({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final onDark = color == kOmniError;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: onDark ? Colors.white : kOmniInk,
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyInventory extends StatelessWidget {
-  const _EmptyInventory();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: kOmniBorder),
-      ),
-      child: const Text(
-        'Your inventory is empty. Add an item to make an offer.',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: kOmniMuted, fontSize: 13),
-      ),
-    );
-  }
-}
-
-class _CenteredMessage extends StatelessWidget {
-  const _CenteredMessage({
-    required this.text,
-    required this.actionLabel,
-    required this.onAction,
-  });
-
-  final String text;
-  final String actionLabel;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(text, style: const TextStyle(color: kOmniMuted)),
-          TextButton(onPressed: onAction, child: Text(actionLabel)),
-        ],
-      ),
-    );
-  }
-}
-
-/// The yellow Continue button pinned to the bottom. When the owner would
-/// reject the current selection, the reason is shown just above it and the
-/// button is disabled.
+/// The bottom Continue button. When the owner would reject the current
+/// selection, the reason is shown just above it and the button is disabled.
 class _ContinueBar extends StatelessWidget {
   const _ContinueBar({
     required this.enabled,
@@ -735,68 +610,52 @@ class _ContinueBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final error = errorText;
 
-    return Container(
-      color: kOmniSurface,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (error != null)
+              if (error != null) ...[
                 Container(
                   width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: kOmniErrorBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kOmniError),
+                    color: colors.errorContainer,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(color: colors.error),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.error_outline,
-                        size: 18,
-                        color: kOmniError,
-                      ),
-                      const SizedBox(width: 8),
+                      Icon(Icons.error_outline_rounded,
+                          size: 18, color: colors.error),
+                      const SizedBox(width: AppSpacing.sm),
                       Expanded(
-                        child: Text(
-                          error,
-                          style: const TextStyle(
-                            color: kOmniInk,
-                            fontSize: 13,
-                          ),
-                        ),
+                        child: Text(error, style: context.texts.bodyMedium),
                       ),
                     ],
                   ),
                 ),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kOmniYellow,
-                    foregroundColor: kOmniInk,
-                    disabledBackgroundColor: kOmniYellow.withOpacity(0.45),
-                    disabledForegroundColor: kOmniInk.withOpacity(0.5),
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: enabled ? onPressed : null,
-                  child: const Text(
-                    'Continue',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                  ),
-                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              ElevatedButton(
+                onPressed: enabled ? onPressed : null,
+                child: const Text('Continue'),
               ),
             ],
           ),

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../screens/home_screen.dart'; // kOmniBg, kOmniMuted
+import '../../theme/theme.dart';
 
-/// Shows an item photo from a signed URL, or a placeholder if there is none.
-/// It fills its parent, so wrap it in a widget with a set size.
+/// Item photo from a signed URL, or a placeholder when there is none.
+/// It fills its parent, so wrap it in a box with a set size.
 class ItemPhoto extends StatelessWidget {
   const ItemPhoto({super.key, required this.url, this.iconSize = 36});
 
@@ -12,10 +12,13 @@ class ItemPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+
     final placeholder = ColoredBox(
-      color: kOmniBg,
+      color: colors.surfaceContainerHighest,
       child: Center(
-        child: Icon(Icons.image_outlined, size: iconSize, color: kOmniMuted),
+        child: Icon(Icons.image_outlined,
+            size: iconSize, color: colors.onSurfaceVariant),
       ),
     );
 

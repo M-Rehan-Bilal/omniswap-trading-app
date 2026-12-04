@@ -15,7 +15,8 @@ import 'screens/my_offers_screen.dart';
 import 'screens/profile_setup_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/user_service.dart';
-import 'theme/app_theme.dart';
+import 'theme/theme.dart';
+import 'widgets/common/common.dart';
 
 /// Lets code outside the widget tree (AuthGate) manage the app's routes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -48,6 +49,8 @@ Future<void> main() async {
     }
   }
 
+  await ThemeController.instance.load();
+
   runApp(const OmniSwapApp());
 }
 
@@ -56,20 +59,18 @@ class OmniSwapApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'OmniSwap',
-      debugShowCheckedModeBanner: false,
-      navigatorKey: appNavigatorKey,
-      theme: AppTheme.light.copyWith(
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {
-            TargetPlatform.android: FadeOnlyPageTransitionsBuilder(),
-            TargetPlatform.iOS: FadeOnlyPageTransitionsBuilder(),
-          },
-        ),
+    return ListenableBuilder(
+      listenable: ThemeController.instance,
+      builder: (context, _) => MaterialApp(
+        title: 'OmniSwap',
+        debugShowCheckedModeBanner: false,
+        navigatorKey: appNavigatorKey,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: ThemeController.instance.mode,
+        home: const AuthGate(),
+        onGenerateRoute: _onGenerateRoute,
       ),
-      home: const AuthGate(),
-      onGenerateRoute: _onGenerateRoute,
     );
   }
 }
@@ -156,7 +157,8 @@ class _AuthGateState extends State<AuthGate> {
     super.initState();
     _user = Supabase.instance.client.auth.currentUser;
     _checkProfile();
-    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen(_onAuthChanged);
+    _authSub =
+        Supabase.instance.client.auth.onAuthStateChange.listen(_onAuthChanged);
   }
 
   @override
@@ -242,15 +244,16 @@ class _ComingSoonScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Center(
-        child: Text(
-          '$title is coming soon.',
-          style: const TextStyle(color: Colors.grey),
+        child: EmptyState(
+          icon: Icons.construction_rounded,
+          message: '$title is coming soon.',
         ),
       ),
     );
   }
 }
 
+/// Shown when the account check fails and there is no earlier answer.
 class _CheckFailed extends StatelessWidget {
   const _CheckFailed({required this.onRetry});
 
@@ -259,41 +262,10 @@ class _CheckFailed extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Could not check your account. Check your connection.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton(onPressed: onRetry, child: const Text('Retry')),
-            ],
-          ),
-        ),
+      body: ErrorState(
+        message: 'Could not check your account. Check your connection.',
+        onRetry: onRetry,
       ),
-    );
-  }
-}
-
-/// Fades pages in and out without sliding them.
-class FadeOnlyPageTransitionsBuilder extends PageTransitionsBuilder {
-  const FadeOnlyPageTransitionsBuilder();
-
-  @override
-  Widget buildTransitions<T>(
-      PageRoute<T> route,
-      BuildContext context,
-      Animation<double> animation,
-      Animation<double> secondaryAnimation,
-      Widget child,
-      ) {
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-      child: child,
     );
   }
 }

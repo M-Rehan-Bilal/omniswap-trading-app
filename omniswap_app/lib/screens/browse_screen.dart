@@ -5,10 +5,14 @@ import 'package:flutter/material.dart';
 import '../models/post_listing.dart';
 import '../services/browse_service.dart';
 import '../services/profile_service.dart';
-import '../theme/omni_colors.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'post_details_screen.dart';
+
+/// Room under the grid, so the last row clears the bottom bar.
+const double _bottomClearance = 110;
 
 class BrowseScreen extends StatefulWidget {
   const BrowseScreen({super.key});
@@ -18,7 +22,7 @@ class BrowseScreen extends StatefulWidget {
 }
 
 class _BrowseScreenState extends State<BrowseScreen> {
-  static const _border = Color(0xFFD9E0EA);
+  static const Duration _searchDelay = Duration(milliseconds: 400);
 
   final BrowseService _service = BrowseService();
   final ProfileService _profileService = ProfileService();
@@ -34,13 +38,15 @@ class _BrowseScreenState extends State<BrowseScreen> {
   bool _newestFirst = true;
   Timer? _debounce;
   int _requestId = 0;
+
   String? _avatarUrl;
+  String _displayName = '';
 
   @override
   void initState() {
     super.initState();
     _load();
-    _loadAvatar();
+    _loadProfile();
   }
 
   @override
@@ -76,13 +82,16 @@ class _BrowseScreenState extends State<BrowseScreen> {
     }
   }
 
-  Future<void> _loadAvatar() async {
+  Future<void> _loadProfile() async {
     try {
       final profile = await _profileService.fetchMyProfile();
       if (!mounted) return;
-      setState(() => _avatarUrl = profile.avatarUrl);
+      setState(() {
+        _avatarUrl = profile.avatarUrl;
+        _displayName = profile.displayName;
+      });
     } catch (_) {
-      // Keep the default icon if the profile can't be loaded.
+      // Keep the default avatar if the profile can't be loaded.
     }
   }
 
@@ -94,7 +103,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
   void _onSearchChanged(String _) {
     setState(() {});
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 400), () => _load());
+    _debounce = Timer(_searchDelay, () => _load());
   }
 
   void _clearSearch() {
@@ -138,36 +147,23 @@ class _BrowseScreenState extends State<BrowseScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kOmniBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
         automaticallyImplyLeading: false,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'Browse',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
+        title: const Text('Browse'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_none),
+            tooltip: 'Notifications',
+            icon: const Icon(Icons.notifications_none_rounded),
             onPressed: () {}, // TODO: notifications
           ),
+          const ThemeToggleButton(),
           IconButton(
             tooltip: 'Profile',
             onPressed: () => Navigator.pushNamed(context, '/profile')
-                .then((_) => _loadAvatar()),
-            icon: CircleAvatar(
-              radius: 16,
-              backgroundColor: kOmniBg,
-              backgroundImage:
-              _avatarUrl != null ? NetworkImage(_avatarUrl!) : null,
-              child: _avatarUrl == null
-                  ? const Icon(Icons.account_circle_outlined, color: kOmniInk)
-                  : null,
-            ),
+                .then((_) => _loadProfile()),
+            icon: AppAvatar(name: _displayName, url: _avatarUrl, radius: 16),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppSpacing.xs),
         ],
       ),
       body: Column(
@@ -183,10 +179,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: kOmniYellow,
-        elevation: 2,
         onPressed: () => Navigator.pushNamed(context, '/add-item'),
-        child: const Icon(Icons.add, color: kOmniInk, size: 30),
+        child: const Icon(Icons.add, size: 30),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: OmniBottomBar(
@@ -198,7 +192,12 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   Widget _buildSearchField() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.xs,
+      ),
       child: TextField(
         controller: _searchController,
         textInputAction: TextInputAction.search,
@@ -210,24 +209,13 @@ class _BrowseScreenState extends State<BrowseScreen> {
         onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
         decoration: InputDecoration(
           hintText: 'Search items',
-          hintStyle: const TextStyle(color: kOmniMuted),
-          prefixIcon: const Icon(Icons.search, color: kOmniMuted),
+          prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _searchController.text.isEmpty
               ? null
               : IconButton(
-            icon: const Icon(Icons.close, color: kOmniMuted),
+            tooltip: 'Clear search',
+            icon: const Icon(Icons.close_rounded),
             onPressed: _clearSearch,
-          ),
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(vertical: 0),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: kOmniInk),
           ),
         ),
       ),
@@ -236,24 +224,23 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   Widget _buildSortRow() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.lg,
+        0,
+      ),
       child: Row(
         children: [
-          const Text(
-            'Sort:',
-            style: TextStyle(color: kOmniMuted, fontSize: 13),
-          ),
-          const SizedBox(width: 6),
+          Text('Sort:', style: context.texts.bodySmall),
+          const SizedBox(width: AppSpacing.sm),
           DropdownButton<bool>(
             value: _newestFirst,
             underline: const SizedBox(),
             isDense: true,
-            icon: const Icon(Icons.keyboard_arrow_down, color: kOmniInk),
-            style: const TextStyle(
-              color: kOmniInk,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            style: context.texts.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
             items: const [
               DropdownMenuItem(value: true, child: Text('Newest')),
               DropdownMenuItem(value: false, child: Text('Oldest')),
@@ -272,29 +259,18 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
     if (_error != null && _posts.isEmpty) {
       return _scrollableMessage(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_error!, style: const TextStyle(color: kOmniMuted)),
-            TextButton(onPressed: () => _load(), child: const Text('Retry')),
-          ],
-        ),
+        ErrorState(message: _error!, onRetry: () => _load()),
       );
     }
 
     if (_posts.isEmpty) {
       final searching = _searchController.text.trim().isNotEmpty;
       return _scrollableMessage(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.search_off, size: 40, color: kOmniMuted),
-            const SizedBox(height: 8),
-            Text(
-              searching ? 'No items match your search' : 'No items posted yet',
-              style: const TextStyle(color: kOmniMuted),
-            ),
-          ],
+        EmptyState(
+          icon: searching ? Icons.search_off_rounded : Icons.inventory_2_outlined,
+          message: searching
+              ? 'No items match your search'
+              : 'No items posted yet',
         ),
       );
     }
@@ -304,13 +280,18 @@ class _BrowseScreenState extends State<BrowseScreen> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.sm,
+            AppSpacing.lg,
+            _bottomClearance,
+          ),
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.78,
+              mainAxisSpacing: AppSpacing.md,
+              crossAxisSpacing: AppSpacing.md,
+              childAspectRatio: AppSizes.gridAspectRatio,
             ),
             itemCount: _posts.length,
             itemBuilder: (_, i) {

@@ -3,14 +3,17 @@ import 'package:flutter/material.dart';
 import '../models/inventory_item.dart';
 import '../services/item_service.dart';
 import '../services/post_service.dart';
-import '../widgets/item_photo.dart';
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
+import '../widgets/listing_card.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'add_item_screen.dart';
-import 'home_screen.dart'; // kOmniYellow, kOmniInk, kOmniMuted, kOmniBg, kOmniBlue
 import 'item_details_screen.dart';
 import 'post_details_screen.dart';
 import 'post_item_screen.dart';
-import '../widgets/listing_card.dart';
+
+/// Room under the content, so the last row clears the bottom bar.
+const double _bottomClearance = 120;
 
 enum _ItemAction { viewPost, details, removePost }
 
@@ -42,7 +45,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   Future<void> _load() async {
@@ -110,7 +113,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   /// Opens the Post an Item screen. [itemIds] pre-selects items; an empty
-  /// list opens the form with nothing chosen, so the user picks in the form.
+  /// list opens the form with nothing chosen.
   Future<void> _openPost({List<String> itemIds = const []}) async {
     _clearBanner();
     final posted = await Navigator.push<bool>(
@@ -149,54 +152,56 @@ class _InventoryScreenState extends State<InventoryScreen> {
     // Posted: show the choices.
     final action = await showModalBottomSheet<_ItemAction>(
       context: context,
-      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: kOmniInk,
+      builder: (sheetContext) {
+        final colors = sheetContext.colors;
+        final texts = sheetContext.texts;
+
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.titleSmall,
                 ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.info_outline, color: kOmniInk),
-              title: const Text('View details'),
-              onTap: () => Navigator.pop(sheetContext, _ItemAction.details),
-            ),
-            ListTile(
-              leading: const Icon(Icons.storefront_outlined, color: kOmniInk),
-              title: const Text('View post'),
-              onTap: () => Navigator.pop(sheetContext, _ItemAction.viewPost),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.remove_circle_outline,
-                color: Colors.red.shade700,
+              ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('View details'),
+                onTap: () => Navigator.pop(sheetContext, _ItemAction.details),
               ),
-              title: Text(
-                'Remove post',
-                style: TextStyle(color: Colors.red.shade700),
+              ListTile(
+                leading: const Icon(Icons.storefront_outlined),
+                title: const Text('View post'),
+                onTap: () => Navigator.pop(sheetContext, _ItemAction.viewPost),
               ),
-              onTap: () =>
-                  Navigator.pop(sheetContext, _ItemAction.removePost),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+              ListTile(
+                leading: Icon(Icons.remove_circle_outline, color: colors.error),
+                title: Text(
+                  'Remove post',
+                  style: texts.bodyLarge?.copyWith(color: colors.error),
+                ),
+                onTap: () =>
+                    Navigator.pop(sheetContext, _ItemAction.removePost),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+          ),
+        );
+      },
     );
 
     if (!mounted || action == null) return;
@@ -237,31 +242,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
     if (postId == null) return;
 
     final count = _items.where((i) => i.postId == postId).length;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove this post?'),
-        content: Text(
-          'The post holds $count ${count == 1 ? 'item' : 'items'}. '
-              'They become available again, and any pending offers on this '
-              'post are cancelled.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Keep post'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(
-              'Remove',
-              style: TextStyle(color: Colors.red.shade700),
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Remove this post?',
+      message: 'The post holds $count ${count == 1 ? 'item' : 'items'}. '
+          'They become available again, and any pending offers on this '
+          'post are cancelled.',
+      confirmLabel: 'Remove',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     try {
       await _postService.removePost(postId);
@@ -301,15 +291,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kOmniBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'My Inventory',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
+        title: const Text('My Inventory'),
+        actions: const [ThemeToggleButton()],
       ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -317,27 +301,41 @@ class _InventoryScreenState extends State<InventoryScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                0,
+              ),
               sliver: SliverToBoxAdapter(child: _buildHeader()),
             ),
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
               sliver: _buildGrid(),
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-              sliver: SliverToBoxAdapter(child: _buildInfoNote()),
+            const SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.xl,
+                AppSpacing.lg,
+                0,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: InfoBanner(
+                  icon: Icons.info_outline_rounded,
+                  message: 'An item can be in only one post at a time. '
+                      'Remove its post to post it again.',
+                ),
+              ),
             ),
             // Room so the last row is never hidden behind the bottom bar.
-            const SliverToBoxAdapter(child: SizedBox(height: 120)),
+            const SliverToBoxAdapter(child: SizedBox(height: _bottomClearance)),
           ],
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: kOmniYellow,
-        elevation: 2,
         onPressed: _openAddItem,
-        child: const Icon(Icons.add, color: kOmniInk, size: 30),
+        child: const Icon(Icons.add, size: 30),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: OmniBottomBar(
@@ -359,22 +357,18 @@ class _InventoryScreenState extends State<InventoryScreen> {
             subtitle: _bannerSubtitle ?? '',
             onClose: _clearBanner,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
         ],
         _PostEntryCard(
           unpostedCount: _unpostedCount,
           onTap: () => _openPost(),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: AppSpacing.xl),
         Text(
           '$count ${count == 1 ? 'item' : 'items'}',
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: kOmniInk,
-          ),
+          style: context.texts.titleSmall,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.md),
       ],
     );
   }
@@ -390,15 +384,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     if (_error != null && _items.isEmpty) {
       return SliverFillRemaining(
         hasScrollBody: false,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_error!, style: const TextStyle(color: kOmniMuted)),
-              TextButton(onPressed: _load, child: const Text('Retry')),
-            ],
-          ),
-        ),
+        child: ErrorState(message: _error!, onRetry: () => _load()),
       );
     }
 
@@ -406,10 +392,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
       return const SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
-          child: Text(
-              'No items yet. Tap + to add your first item.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: kOmniMuted),
+          child: EmptyState(
+            icon: Icons.inventory_2_outlined,
+            message: 'No items yet. Tap + to add your first item.',
           ),
         ),
       );
@@ -417,9 +402,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
     return SliverGrid.count(
       crossAxisCount: 2,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 0.78, // same card size as Home and Browse
+      mainAxisSpacing: AppSpacing.md,
+      crossAxisSpacing: AppSpacing.md,
+      childAspectRatio: AppSizes.gridAspectRatio,
       children: [
         for (final item in _items)
           ItemListingCard(
@@ -430,38 +415,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
       ],
     );
   }
-
-  Widget _buildInfoNote() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFD9E0EA)),
-      ),
-      child: const Row(
-        children: [
-          Icon(Icons.info_outline, color: kOmniMuted),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'An item can be in only one post at a time. '
-                  'Remove its post to post it again.',
-              style: TextStyle(color: kOmniMuted, fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // -----------------------------------------------------------------------------
 // Small widgets
 // -----------------------------------------------------------------------------
 
-/// The entry point for posting. Opens the Post an Item screen, where the user
-/// chooses items, wants (single or bundle), and the outside-wants switch.
+/// The entry point for posting. Opens the Post an Item screen.
 class _PostEntryCard extends StatelessWidget {
   const _PostEntryCard({required this.unpostedCount, required this.onTap});
 
@@ -470,6 +430,8 @@ class _PostEntryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final texts = context.texts;
     final enabled = unpostedCount > 0;
 
     final subtitle = !enabled
@@ -478,70 +440,54 @@ class _PostEntryCard extends StatelessWidget {
         ? 'Post this item, and choose what you want back'
         : 'Bundle items together and choose what you want back';
 
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: enabled ? onTap : null,
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: kOmniBorder),
+    return AppCard(
+      onTap: enabled ? onTap : null,
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: enabled ? colors.secondary : colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Icon(
+              Icons.storefront_outlined,
+              color: enabled ? colors.onSecondary : colors.onSurfaceVariant,
+            ),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: enabled ? kOmniYellow : kOmniBg,
-                  borderRadius: BorderRadius.circular(14),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Create a post',
+                  style: texts.titleMedium?.copyWith(
+                    color: enabled ? colors.onSurface : colors.onSurfaceVariant,
+                  ),
                 ),
-                child: Icon(
-                  Icons.storefront_outlined,
-                  color: enabled ? kOmniInk : kOmniMuted,
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.bodySmall,
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Create a post',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: enabled ? kOmniInk : kOmniMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kOmniMuted,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: enabled ? kOmniBlue : kOmniMuted,
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          Icon(
+            Icons.chevron_right_rounded,
+            color: enabled ? colors.primary : colors.onSurfaceVariant,
+          ),
+        ],
       ),
     );
   }
 }
 
+/// Confirms that an item was added or a post was created or removed.
 class _AddedBanner extends StatelessWidget {
   const _AddedBanner({
     required this.title,
@@ -555,31 +501,23 @@ class _AddedBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    final semantic = context.semantic;
+    final texts = context.texts;
+
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [
           Container(
             width: 36,
             height: 36,
-            decoration: const BoxDecoration(
-              color: kOmniBg,
+            decoration: BoxDecoration(
+              color: semantic.successContainer,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.check_rounded, color: kOmniInk, size: 20),
+            child: Icon(Icons.check_rounded, size: 20, color: semantic.success),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,22 +526,17 @@ class _AddedBanner extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: kOmniInk,
-                  ),
+                  style: texts.titleSmall,
                 ),
                 if (subtitle.isNotEmpty)
-                  Text(
-                    subtitle,
-                    style: const TextStyle(color: kOmniMuted, fontSize: 12),
-                  ),
+                  Text(subtitle, style: texts.bodySmall),
               ],
             ),
           ),
           IconButton(
+            tooltip: 'Dismiss',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, color: kOmniMuted),
+            icon: const Icon(Icons.close_rounded),
             onPressed: onClose,
           ),
         ],

@@ -7,8 +7,8 @@ import '../services/offer_details_service.dart';
 import '../services/offer_service.dart' show OfferException;
 import '../services/offers_service.dart';
 import '../services/trade_action_service.dart';
-import '../theme/omni_colors.dart';
-import '../widgets/offer_bundle_card.dart' show OfferStatusBadge;
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/offer_detail_sections.dart';
 import 'offer_item_detail_screen.dart';
 import 'trade_screen.dart';
@@ -23,50 +23,38 @@ Future<bool> closeOfferWithConfirm(
     ) async {
   final cancelling = offer.isSent;
 
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(cancelling ? 'Cancel this offer?' : 'Decline this offer?'),
-      content: Text(
-        cancelling
-            ? 'Your offer to ${offer.otherName} will be withdrawn.'
-            : '${offer.otherName} will see that you declined.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(cancelling ? 'Keep offer' : 'Back'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: Text(
-            cancelling ? 'Cancel offer' : 'Decline',
-            style: TextStyle(color: Colors.red.shade700),
-          ),
-        ),
-      ],
-    ),
+  final confirmed = await showConfirmDialog(
+    context,
+    title: cancelling ? 'Cancel this offer?' : 'Decline this offer?',
+    message: cancelling
+        ? 'Your offer to ${offer.otherName} will be withdrawn.'
+        : '${offer.otherName} will see that you declined.',
+    confirmLabel: cancelling ? 'Cancel offer' : 'Decline',
+    cancelLabel: cancelling ? 'Keep offer' : 'Back',
+    destructive: true,
   );
-  if (confirmed != true || !context.mounted) return false;
+  if (!confirmed || !context.mounted) return false;
 
-  final messenger = ScaffoldMessenger.of(context);
   try {
     if (cancelling) {
       await service.cancelOffer(offer.id);
     } else {
       await service.declineOffer(offer.id);
     }
-    messenger.showSnackBar(
-      SnackBar(content: Text(cancelling ? 'Offer cancelled' : 'Offer declined')),
-    );
+    if (context.mounted) {
+      showAppMessage(
+        context,
+        cancelling ? 'Offer cancelled' : 'Offer declined',
+      );
+    }
     return true;
   } on OfferException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    if (context.mounted) showAppMessage(context, e.message);
     return false;
   } catch (_) {
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Something went wrong. Please try again.')),
-    );
+    if (context.mounted) {
+      showAppMessage(context, 'Something went wrong. Please try again.');
+    }
     return false;
   }
 }
@@ -153,35 +141,18 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     if (done) Navigator.pop(context, true);
   }
 
-  Future<bool> _confirmAccept() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Accept this offer?'),
-        content: Text(
-          'A trade with ${widget.offer.otherName} will start. '
-              'You will meet to check the items and verify with the trade code.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Not yet'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Accept'),
-          ),
-        ],
-      ),
-    );
-    return confirmed == true;
-  }
-
   /// Creates the trade, then opens it. When the trade screen closes, this
   /// screen closes too, so My Offers reloads.
   Future<void> _accept() async {
     if (_busy) return;
-    final confirmed = await _confirmAccept();
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Accept this offer?',
+      message: 'A trade with ${widget.offer.otherName} will start. '
+          'You will meet to check the items and verify with the trade code.',
+      confirmLabel: 'Accept',
+      cancelLabel: 'Not yet',
+    );
     if (!confirmed || !mounted) return;
 
     setState(() => _busy = true);
@@ -270,24 +241,15 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     final postDetailed = details?.postItems ?? const <PostDetailItem>[];
 
     return Scaffold(
-      backgroundColor: kOmniBg,
-      appBar: AppBar(
-        backgroundColor: kOmniSurface,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'Offer',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Offer')),
       body: RefreshIndicator(
         onRefresh: _retry,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             _buildHeader(),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             OfferPersonCard(
               roleLabel: offer.isSent ? 'POST OWNER' : 'OFFERED BY',
               name: name,
@@ -295,9 +257,9 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
               whatsappNumber: details?.whatsappNumber,
               detailsLoading: _loading,
               detailsFailed: _failed,
-              onRetry: () => _retry(),
+              onRetry: _retry,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             OfferExchangeCard(
               topHeading: offer.isSent ? 'You give' : '$name gives',
               topIcon: offer.isSent
@@ -321,7 +283,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
               bottomEmptyText: 'This post is no longer available.',
               loading: _loading,
               failed: _failed,
-              onRetry: () => _retry(),
+              onRetry: _retry,
             ),
           ],
         ),
@@ -332,11 +294,11 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
 
   Widget _buildHeader() {
     final offer = widget.offer;
+    final texts = context.texts;
     final giving = offer.offered.length;
     final getting = offer.postItems.length;
 
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(
           child: Column(
@@ -344,23 +306,19 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
             children: [
               Text(
                 offer.isSent ? 'Your offer' : 'Offer received',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: kOmniInk,
-                ),
+                style: texts.titleLarge,
               ),
               const SizedBox(height: 2),
               Text(
                 'Sent ${offer.createdLabel} · ${_count(giving)} for '
                     '${_count(getting)}',
-                style: const TextStyle(color: kOmniMuted, fontSize: 13),
+                style: texts.bodySmall,
               ),
             ],
           ),
         ),
-        const SizedBox(width: 10),
-        OfferStatusBadge(offer.status),
+        const SizedBox(width: AppSpacing.md),
+        OfferStatusChip(offer.status),
       ],
     );
   }
@@ -368,62 +326,47 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   static String _count(int n) => '$n ${n == 1 ? 'item' : 'items'}';
 
   Widget _buildActions() {
+    final colors = context.colors;
     final offer = widget.offer;
 
     final closeButton = OutlinedButton(
       onPressed: _busy ? null : _closeOffer,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: kOmniInk,
-        side: const BorderSide(color: kOmniBorder),
-        minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      child: Text(
-        offer.isSent ? 'Cancel Offer' : 'Decline',
-        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-      ),
+      child: Text(offer.isSent ? 'Cancel offer' : 'Decline'),
     );
 
-    return Container(
-      color: kOmniSurface,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           child: offer.isSent
               ? closeButton
               : Row(
             children: [
               Expanded(child: closeButton),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: ElevatedButton(
                   onPressed: _busy ? null : _accept,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kOmniYellow,
-                    foregroundColor: kOmniInk,
-                    elevation: 0,
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
                   child: _busy
-                      ? const SizedBox(
+                      ? SizedBox(
                     height: 22,
                     width: 22,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
-                      color: kOmniInk,
+                      color: colors.onSecondary,
                     ),
                   )
-                      : const Text(
-                    'Accept Offer',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
-                  ),
+                      : const Text('Accept offer'),
                 ),
               ),
             ],

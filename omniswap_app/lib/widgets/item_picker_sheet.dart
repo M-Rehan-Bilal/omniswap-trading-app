@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../models/inventory_item.dart';
-import '../screens/home_screen.dart'; // kOmniYellow, kOmniInk, kOmniMuted
-import 'item_photo.dart';
+import '../theme/theme.dart';
+import 'common/common.dart';
 
 /// Lets the user pick items from their inventory for a post.
 /// Returns the chosen item ids in order, or null if the sheet is dismissed.
@@ -48,6 +48,7 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final texts = context.texts;
     final height = MediaQuery.of(context).size.height * 0.75;
 
     return SafeArea(
@@ -57,40 +58,40 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.xs,
+              ),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Choose items',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: kOmniInk,
-                      ),
-                    ),
+                  Expanded(
+                    child: Text('Choose items', style: texts.titleMedium),
                   ),
                   Text(
                     '${_selected.length}/${widget.maxItems} selected',
-                    style: const TextStyle(color: kOmniMuted, fontSize: 12),
+                    style: texts.bodySmall,
                   ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Text(
-                _helperText,
-                style: const TextStyle(color: kOmniMuted, fontSize: 12),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.md,
               ),
+              child: Text(_helperText, style: texts.bodySmall),
             ),
             const Divider(height: 1),
             Expanded(
               child: widget.items.isEmpty
                   ? const Center(
-                child: Text(
-                  'Your inventory is empty. Add an item first.',
-                  style: TextStyle(color: kOmniMuted),
+                child: EmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  message: 'Your inventory is empty. Add an item first.',
                 ),
               )
                   : ListView.builder(
@@ -100,25 +101,12 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kOmniYellow,
-                    foregroundColor: kOmniInk,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: () =>
-                      Navigator.pop(context, List<String>.of(_selected)),
-                  child: Text(
-                    _selected.isEmpty ? 'Done' : 'Done (${_selected.length})',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: ElevatedButton(
+                onPressed: () =>
+                    Navigator.pop(context, List<String>.of(_selected)),
+                child: Text(
+                  _selected.isEmpty ? 'Done' : 'Done (${_selected.length})',
                 ),
               ),
             ),
@@ -129,6 +117,8 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
   }
 
   Widget _buildRow(InventoryItem item) {
+    final texts = context.texts;
+    final colors = context.colors;
     final posted = item.isPosted;
     final selected = _selected.contains(item.id);
     // A selected item stays tappable so it can be deselected.
@@ -141,7 +131,7 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
         width: 48,
         height: 48,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
           child: ItemPhoto(url: item.coverUrl, iconSize: 20),
         ),
       ),
@@ -149,16 +139,16 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
         item.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w700, color: kOmniInk),
+        style: texts.titleSmall,
       ),
       subtitle: Text(
         posted ? 'Already in a post' : item.condition.label,
-        style: const TextStyle(color: kOmniMuted, fontSize: 12),
+        style: texts.bodySmall,
       ),
       trailing: Checkbox(
         value: selected,
         onChanged: enabled ? (_) => _toggle(item) : null,
-        activeColor: kOmniInk,
+        activeColor: colors.primary,
       ),
     );
   }

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
+import '../theme/theme.dart';
 
-/// The blue header block at the top of the sign-in and profile screens.
+/// The blue header block on the sign-in and profile screens.
+/// Text inside it is automatically drawn in the on-primary colour.
 class AppHero extends StatelessWidget {
   const AppHero({super.key, required this.child, this.safeTop = true});
 
@@ -13,25 +14,36 @@ class AppHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final onHero = theme.colorScheme.onPrimary;
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: context.colors.primary,
+        color: theme.colorScheme.primary,
         borderRadius: const BorderRadius.vertical(
-          bottom: Radius.circular(AppRadius.hero),
+          bottom: Radius.circular(AppRadius.xl),
         ),
       ),
       child: SafeArea(
         top: safeTop,
         bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.xl,
-            AppSpacing.xl,
-            AppSpacing.xl,
-            AppSpacing.xxl,
+        child: Theme(
+          data: theme.copyWith(
+            textTheme: theme.textTheme.apply(
+              bodyColor: onHero,
+              displayColor: onHero,
+            ),
           ),
-          child: child,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.xl,
+              AppSpacing.xl,
+              AppSpacing.xxl,
+            ),
+            child: child,
+          ),
         ),
       ),
     );

@@ -6,12 +6,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../controllers/profile_form_controller.dart';
 import '../models/user_profile.dart';
-import '../services/profile_service.dart';
-import '../theme/app_theme.dart';
-import '../widgets/app_hero.dart';
-import '../widgets/profile/profile_widgets.dart';
 import '../services/account_service.dart';
+import '../services/profile_service.dart';
+import '../theme/theme.dart';
+import '../widgets/app_hero.dart';
+import '../widgets/common/common.dart';
 import '../widgets/profile/account_section.dart';
+import '../widgets/profile/profile_widgets.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key, this.service});
@@ -64,7 +65,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   // ---------------------------------------------------------------------------
@@ -83,7 +84,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       setState(() => _profile = profile);
     } catch (_) {
       if (mounted) {
-        setState(() => _loadError = 'Could not load your profile. Please try again.');
+        setState(() =>
+        _loadError = 'Could not load your profile. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -131,7 +133,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
       builder: (sheetContext) => SafeArea(
         child: Column(
@@ -186,34 +188,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Unsaved changes
+  // Unsaved changes, account
   // ---------------------------------------------------------------------------
 
-  Future<bool> _confirmDiscard() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Discard changes?'),
-        content: const Text('You have unsaved changes.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Keep editing'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(foregroundColor: dialogContext.colors.error),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
-    );
-    return discard ?? false;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Account
-  // ---------------------------------------------------------------------------
+  Future<bool> _confirmDiscard() => showConfirmDialog(
+    context,
+    title: 'Discard changes?',
+    message: 'You have unsaved changes.',
+    confirmLabel: 'Discard',
+    destructive: true,
+  );
 
   /// Goes back to the first screen. Once the session ends, AuthGate shows
   /// the welcome screen there.
@@ -269,7 +253,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         Navigator.of(context).pop(_avatarChanged ? _profile : null);
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Edit profile')),
+        appBar: AppBar(
+          title: const Text('Edit profile'),
+          actions: const [ThemeToggleButton()],
+        ),
         body: _buildBody(),
         bottomNavigationBar: _profile == null || _loading
             ? null
@@ -292,7 +279,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     final error = _loadError;
     if (error != null) {
-      return _LoadError(message: error, onRetry: _load);
+      return ErrorState(message: error, onRetry: _load);
     }
 
     final profile = _profile;
@@ -371,18 +358,23 @@ class _HeroContent extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: context.texts.heroTitle,
+          style: context.texts.headlineMedium,
         ),
         const SizedBox(height: AppSpacing.sm),
-        RatingChip(rating: profile.rating),
+        RatingChip(rating: profile.rating, decimals: 2),
         const SizedBox(height: AppSpacing.md),
-        Text('Tap the photo to change it', style: context.texts.heroSubtitle),
+        Text(
+          'Tap the photo to change it',
+          style: context.texts.bodyMedium?.copyWith(
+            color: context.colors.onPrimary.withValues(alpha: 0.85),
+          ),
+        ),
       ],
     );
   }
 }
 
-/// Circular avatar with an accent ring and a camera badge.
+/// Avatar with a yellow ring and a camera badge. Shows a spinner while uploading.
 class _AvatarPicker extends StatelessWidget {
   const _AvatarPicker({
     required this.url,
@@ -398,7 +390,7 @@ class _AvatarPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    final colors = context.colors;
 
     return GestureDetector(
       onTap: onTap,
@@ -408,39 +400,19 @@ class _AvatarPicker extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: context.colors.secondary,
-                shape: BoxShape.circle,
-              ),
-              child: CircleAvatar(
-                radius: 52,
-                backgroundColor: context.colors.primaryContainer,
-                backgroundImage: url == null ? null : NetworkImage(url!),
-                child: url == null
-                    ? Text(
-                  initial,
-                  style: context.texts.heroTitle.copyWith(
-                    fontSize: 36,
-                    color: context.colors.primary,
-                  ),
-                )
-                    : null,
-              ),
-            ),
+            AppAvatar(name: name, url: url, radius: 52, ringed: true),
             if (uploading)
               Container(
                 width: 110,
                 height: 110,
                 decoration: BoxDecoration(
-                  color: context.colors.scrim.withValues(alpha: 0.4),
+                  color: colors.scrim.withValues(alpha: 0.4),
                   shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
-                    color: context.colors.onPrimary,
+                    color: colors.onPrimary,
                   ),
                 ),
               ),
@@ -450,43 +422,17 @@ class _AvatarPicker extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
-                  color: context.colors.secondary,
+                  color: colors.secondary,
                   shape: BoxShape.circle,
-                  border: Border.all(color: context.colors.surface, width: 2.5),
+                  border: Border.all(color: colors.surface, width: 2.5),
                 ),
                 child: Icon(
                   Icons.camera_alt_rounded,
                   size: 16,
-                  color: context.colors.onSecondary,
+                  color: colors.onSecondary,
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LoadError extends StatelessWidget {
-  const _LoadError({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off_rounded, size: 48, color: context.colors.primary),
-            const SizedBox(height: AppSpacing.md),
-            Text(message, textAlign: TextAlign.center, style: context.texts.caption),
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),

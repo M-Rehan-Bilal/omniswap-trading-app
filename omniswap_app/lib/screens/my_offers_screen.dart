@@ -4,12 +4,9 @@ import '../models/offer_summary.dart';
 import '../models/trade_summary.dart';
 import '../services/offers_service.dart';
 import '../services/trade_list_service.dart';
-import '../theme/omni_colors.dart';
-import '../widgets/empty_state.dart';
-import '../widgets/item_photo.dart';
-import '../widgets/offer_bundle_card.dart' show OfferStatusBadge;
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
 import '../widgets/omni_bottom_bar.dart';
-import '../widgets/trade_status_badge.dart';
 import 'history_screen.dart';
 import 'offer_details_screen.dart';
 import 'trade_screen.dart';
@@ -183,27 +180,18 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        backgroundColor: kOmniBg,
         appBar: AppBar(
-          backgroundColor: kOmniSurface,
-          elevation: 0,
           automaticallyImplyLeading: false,
-          title: const Text(
-            'My Offers',
-            style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-          ),
+          title: const Text('My Offers'),
           actions: [
             IconButton(
               tooltip: 'History',
-              icon: const Icon(Icons.history_rounded, color: kOmniInk),
+              icon: const Icon(Icons.history_rounded),
               onPressed: _openHistory,
             ),
+            const ThemeToggleButton(),
           ],
           bottom: TabBar(
-            labelColor: kOmniInk,
-            unselectedLabelColor: kOmniMuted,
-            indicatorColor: kOmniBlue,
-            labelStyle: const TextStyle(fontWeight: FontWeight.w700),
             tabs: [
               Tab(text: 'Sent (${sent.length})'),
               Tab(text: 'Received (${received.length})'),
@@ -245,40 +233,14 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
           ],
         ),
         floatingActionButton: FloatingActionButton(
-          backgroundColor: kOmniYellow,
-          elevation: 2,
           onPressed: () => Navigator.pushNamed(context, '/add-item'),
-          child: const Icon(Icons.add, color: kOmniInk, size: 30),
+          child: const Icon(Icons.add, size: 30),
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
         bottomNavigationBar: OmniBottomBar(
           selected: OmniTab.trades,
           onSelect: _onTab,
         ),
-      ),
-    );
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Shared states
-// -----------------------------------------------------------------------------
-
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.text, required this.onRetry});
-
-  final String text;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(text, style: const TextStyle(color: kOmniMuted)),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
       ),
     );
   }
@@ -312,18 +274,26 @@ class _OfferList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading) return const Center(child: CircularProgressIndicator());
-    if (error != null) return _ErrorView(text: error!, onRetry: onRefresh);
+    final message = error;
+    if (message != null) {
+      return ErrorState(message: message, onRetry: onRefresh);
+    }
 
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          110,
+        ),
         itemCount: offers.isEmpty ? 1 : offers.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.md),
         itemBuilder: (_, i) {
           if (offers.isEmpty) {
-            return EmptyState(icon: Icons.inbox_outlined, text: emptyText);
+            return EmptyState(icon: Icons.inbox_outlined, message: emptyText);
           }
           final offer = offers[i];
           return _OfferCard(
@@ -353,13 +323,9 @@ class _OfferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kOmniBorder),
-      ),
+    final texts = context.texts;
+
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -372,73 +338,43 @@ class _OfferCard extends StatelessWidget {
                       : 'From: ${offer.otherName}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: kOmniInk,
-                  ),
+                  style: texts.titleSmall,
                 ),
               ),
-              OfferStatusBadge(offer.status),
+              const SizedBox(width: AppSpacing.sm),
+              OfferStatusChip(offer.status),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           _ThumbRow(offer: offer),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           Text(
             offer.summaryLine,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: kOmniMuted,
-            ),
+            style: texts.bodySmall,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Row(
             children: [
               Expanded(
                 child: ElevatedButton(
                   onPressed: onView,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kOmniYellow,
-                    foregroundColor: kOmniInk,
-                    elevation: 0,
-                    minimumSize: const Size.fromHeight(46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: const Text(
-                    'View Offer',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                  child: const Text('View offer'),
                 ),
               ),
               if (offer.isPending) ...[
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: OutlinedButton(
                     onPressed: busy ? null : onClose,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: kOmniInk,
-                      side: const BorderSide(color: kOmniBorder),
-                      minimumSize: const Size.fromHeight(46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
                     child: busy
                         ? const SizedBox(
                       height: 18,
                       width: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                        : Text(
-                      offer.isSent ? 'Cancel Offer' : 'Decline',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
+                        : Text(offer.isSent ? 'Cancel offer' : 'Decline'),
                   ),
                 ),
               ],
@@ -458,25 +394,30 @@ class _ThumbRow extends StatelessWidget {
 
   static const double _size = 60;
 
-  Widget _tile(OfferEntry entry) => Container(
+  Widget _tile(BuildContext context, OfferEntry entry) => Container(
     width: _size,
     height: _size,
-    padding: const EdgeInsets.all(3),
+    padding: const EdgeInsets.all(AppSpacing.xs),
     decoration: BoxDecoration(
-      color: const Color(0xFFDDEAF8),
-      borderRadius: BorderRadius.circular(10),
+      color: context.colors.primaryContainer,
+      borderRadius: BorderRadius.circular(AppRadius.md),
     ),
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppRadius.sm),
       child: ItemPhoto(url: entry.url, iconSize: 20),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
-    const plus = Padding(
-      padding: EdgeInsets.symmetric(horizontal: 6),
-      child: Text('+', style: TextStyle(color: kOmniMuted)),
+    final colors = context.colors;
+    final plus = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      child: Text(
+        '+',
+        style: context.texts.titleMedium
+            ?.copyWith(color: colors.onSurfaceVariant),
+      ),
     );
 
     return SingleChildScrollView(
@@ -485,21 +426,19 @@ class _ThumbRow extends StatelessWidget {
         children: [
           for (var i = 0; i < offer.offered.length; i++) ...[
             if (i > 0) plus,
-            _tile(offer.offered[i]),
+            _tile(context, offer.offered[i]),
           ],
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10),
-            child: Icon(Icons.arrow_forward, size: 18, color: kOmniBlue),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Icon(Icons.arrow_forward_rounded,
+                size: 18, color: colors.primary),
           ),
           if (offer.postItems.isEmpty)
-            const Text(
-              'Post unavailable',
-              style: TextStyle(color: kOmniMuted, fontSize: 12),
-            )
+            Text('Post unavailable', style: context.texts.bodySmall)
           else
             for (var i = 0; i < offer.postItems.length; i++) ...[
               if (i > 0) plus,
-              _tile(offer.postItems[i]),
+              _tile(context, offer.postItems[i]),
             ],
         ],
       ),
@@ -529,59 +468,40 @@ class _TradeList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading) return const Center(child: CircularProgressIndicator());
-    if (error != null) return _ErrorView(text: error!, onRetry: onRefresh);
+    final message = error;
+    if (message != null) {
+      return ErrorState(message: message, onRetry: onRefresh);
+    }
 
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.lg,
+          AppSpacing.lg,
+          110,
+        ),
         children: trades.isEmpty
             ? [
           const EmptyState(
             icon: Icons.swap_horiz_rounded,
-            text: 'No trades in progress.\n'
+            message: 'No trades in progress.\n'
                 'Accepted offers appear here until both sides verify.',
           ),
         ]
             : [
-          const _TradeHint(),
-          const SizedBox(height: 12),
+          const InfoBanner(
+            icon: Icons.info_outline_rounded,
+            message: 'Meet, check the items, then verify with the trade '
+                'code. Finished trades are in History.',
+          ),
+          const SizedBox(height: AppSpacing.md),
           for (final trade in trades) ...[
             _TradeCard(trade: trade, onOpen: () => onOpen(trade)),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// One line at the top of the Accepted tab explaining what to do.
-class _TradeHint extends StatelessWidget {
-  const _TradeHint();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kOmniBorder),
-      ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, size: 16, color: kOmniMuted),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Meet, check the items, then verify with the trade code. '
-                  'Finished trades are in History.',
-              style: TextStyle(color: kOmniMuted, fontSize: 12, height: 1.35),
-            ),
-          ),
         ],
       ),
     );
@@ -596,15 +516,10 @@ class _TradeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final texts = context.texts;
     final deadline = trade.deadlineLabel;
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: kOmniSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kOmniBorder),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -619,69 +534,44 @@ class _TradeCard extends StatelessWidget {
                       'With ${trade.counterpartName}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: kOmniInk,
-                      ),
+                      style: texts.titleMedium,
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: AppSpacing.xs),
                     Text(
                       'Trade #${trade.shortId} · ${trade.dateLine}',
-                      style: const TextStyle(color: kOmniMuted, fontSize: 12),
+                      style: texts.bodySmall,
                     ),
                     if (deadline != null) ...[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: AppSpacing.xs),
                       Text(
                         deadline,
-                        style: const TextStyle(
-                          color: kOmniInk,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: texts.labelMedium
+                            ?.copyWith(color: context.colors.onSurface),
                       ),
                     ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              TradeStatusBadge(status: trade.status),
+              const SizedBox(width: AppSpacing.sm),
+              TradeStatusChip(trade.status),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.lg),
           _TradeLane(label: 'You give', items: trade.giving),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.md),
           _TradeLane(label: 'You get', items: trade.receiving),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.lg),
           _StatusNote(trade: trade),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton.icon(
-              onPressed: onOpen,
-              icon: Icon(
-                trade.iVerified
-                    ? Icons.open_in_new_rounded
-                    : Icons.qr_code_scanner_rounded,
-                size: 18,
-              ),
-              label: Text(
-                trade.iVerified ? 'Open trade' : 'Meet and verify',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kOmniYellow,
-                foregroundColor: kOmniInk,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
+          const SizedBox(height: AppSpacing.md),
+          ElevatedButton.icon(
+            onPressed: onOpen,
+            icon: Icon(
+              trade.iVerified
+                  ? Icons.open_in_new_rounded
+                  : Icons.qr_code_scanner_rounded,
+              size: 18,
             ),
+            label: Text(trade.iVerified ? 'Open trade' : 'Meet and verify'),
           ),
         ],
       ),
@@ -698,6 +588,7 @@ class _TradeLane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final texts = context.texts;
     final titles = items.isEmpty
         ? 'Nothing'
         : items.map((e) => e.title).join(' + ');
@@ -709,25 +600,13 @@ class _TradeLane extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                label.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 10,
-                  letterSpacing: 0.6,
-                  fontWeight: FontWeight.w700,
-                  color: kOmniMuted,
-                ),
-              ),
+              SectionLabel(label),
               const SizedBox(height: 2),
               Text(
                 titles,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: kOmniInk,
-                ),
+                style: texts.labelMedium,
               ),
             ],
           ),
@@ -738,12 +617,12 @@ class _TradeLane extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.xs),
               itemBuilder: (_, i) => SizedBox(
                 width: 56,
                 height: 56,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                   child: ItemPhoto(url: items[i].url, iconSize: 20),
                 ),
               ),
@@ -763,6 +642,7 @@ class _StatusNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     final name = trade.counterpartName;
     final verified = trade.iVerified;
 
@@ -775,25 +655,18 @@ class _StatusNote extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: kOmniBg,
-        borderRadius: BorderRadius.circular(12),
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 16, color: kOmniBlue),
-          const SizedBox(width: 8),
+          Icon(icon, size: 16, color: colors.primary),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 12,
-                height: 1.35,
-                color: kOmniInk,
-              ),
-            ),
+            child: Text(text, style: context.texts.bodySmall),
           ),
         ],
       ),

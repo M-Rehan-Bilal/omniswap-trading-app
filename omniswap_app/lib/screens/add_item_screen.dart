@@ -2,10 +2,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
+import '../models/item_condition.dart';
 import '../services/item_service.dart';
-import 'home_screen.dart'; // kOmniYellow, kOmniInk, kOmniMuted, kOmniBg
+import '../theme/theme.dart';
+import '../widgets/common/common.dart';
+import '../widgets/photo_picker.dart';
 import 'post_item_screen.dart';
 
 /// What this screen returns to its caller.
@@ -26,7 +28,6 @@ class AddItemScreen extends StatefulWidget {
 
 class _AddItemScreenState extends State<AddItemScreen> {
   final ItemService _service = ItemService();
-  final ImagePicker _picker = ImagePicker();
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
@@ -49,68 +50,21 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   void _showMessage(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showAppMessage(context, text);
   }
 
   // ---------------------------------------------------------------------------
   // Photos
   // ---------------------------------------------------------------------------
 
-  void _openPhotoSheet() {
+  Future<void> _addPhoto() async {
     if (!_canAddPhoto) {
       _showMessage('You can add up to ${ItemService.maxPhotos} photos.');
       return;
     }
-
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined, color: kOmniInk),
-              title: const Text('Take photo'),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _pickPhoto(ImageSource.camera);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined, color: kOmniInk),
-              title: const Text('Choose from gallery'),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                _pickPhoto(ImageSource.gallery);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _pickPhoto(ImageSource source) async {
-    try {
-      final picked = await _picker.pickImage(
-        source: source,
-        imageQuality: 80, // smaller uploads
-        maxWidth: 1600,
-        maxHeight: 1600,
-      );
-      if (picked == null) return; // user cancelled
-
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-      setState(() => _photos.add(bytes));
-    } catch (_) {
-      final sourceName = source == ImageSource.camera ? 'camera' : 'gallery';
-      _showMessage('Could not open the $sourceName. Check the app permissions.');
-    }
+    final bytes = await pickPhotoBytes(context);
+    if (bytes == null || !mounted) return;
+    setState(() => _photos.add(bytes));
   }
 
   void _removePhoto(int index) {
@@ -136,7 +90,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
       _showMessage('Enter a title.');
       return;
     }
-    if (_condition == null) {
+    final condition = _condition;
+    if (condition == null) {
       _showMessage('Choose a condition.');
       return;
     }
@@ -161,7 +116,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
       itemId = await _service.addItemToInventory(
         title: title,
         description: description,
-        condition: _condition!,
+        condition: condition,
         manufactureYear: year,
         photos: List.unmodifiable(_photos),
       );
@@ -201,60 +156,56 @@ class _AddItemScreenState extends State<AddItemScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: kOmniBg,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: kOmniInk),
-        title: const Text(
-          'Add Item',
-          style: TextStyle(fontWeight: FontWeight.w800, color: kOmniInk),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Add Item')),
       body: SafeArea(
         bottom: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildPhotoSection(),
-              const SizedBox(height: 20),
-              const _Label('Title'),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.xl),
+              const FieldLabel('Title'),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _titleController,
                 enabled: !_saving,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: _inputDecoration(hint: 'e.g. PlayStation 5'),
+                decoration: const InputDecoration(
+                  hintText: 'e.g. PlayStation 5',
+                ),
               ),
-              const SizedBox(height: 20),
-              const _Label('Condition'),
-              const SizedBox(height: 8),
-              _buildConditionChips(),
-              const SizedBox(height: 20),
-              const _Label('Description'),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.xl),
+              const FieldLabel('Condition'),
+              const SizedBox(height: AppSpacing.sm),
+              ConditionPicker(
+                value: _condition,
+                onChanged:
+                _saving ? null : (c) => setState(() => _condition = c),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              const FieldLabel('Description'),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _descriptionController,
                 enabled: !_saving,
                 minLines: 3,
                 maxLines: 5,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: _inputDecoration(hint: 'Add a description'),
+                decoration: const InputDecoration(
+                  hintText: 'Add a description',
+                ),
               ),
-              const SizedBox(height: 20),
-              const Row(
+              const SizedBox(height: AppSpacing.xl),
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _Label('Manufacture year'),
-                  Text(
-                    'Optional',
-                    style: TextStyle(color: kOmniMuted, fontSize: 12),
-                  ),
+                  const FieldLabel('Manufacture year'),
+                  Text('Optional', style: context.texts.bodySmall),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _yearController,
                 enabled: !_saving,
@@ -263,7 +214,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(4),
                 ],
-                decoration: _inputDecoration(hint: 'e.g. 2021'),
+                decoration: const InputDecoration(hintText: 'e.g. 2021'),
               ),
             ],
           ),
@@ -273,57 +224,82 @@ class _AddItemScreenState extends State<AddItemScreen> {
     );
   }
 
+  Widget _buildPhotoSection() {
+    final tileCount = _photos.length + (_canAddPhoto ? 1 : 0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            FieldLabel('Photos (up to ${ItemService.maxPhotos})'),
+            Text(
+              '${_photos.length}/${ItemService.maxPhotos}',
+              style: context.texts.bodySmall,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        SizedBox(
+          height: 86,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(top: 6, right: 6),
+            itemCount: tileCount,
+            separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
+            itemBuilder: (context, index) {
+              if (index == _photos.length) {
+                return AddPhotoTile(onTap: _saving ? null : _addPhoto);
+              }
+              return RemovablePhotoTile(
+                onRemove: _saving ? null : () => _removePhoto(index),
+                child: Image.memory(_photos[index], fit: BoxFit.cover),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   /// Two actions, pinned to the bottom so they are always in reach.
   /// "Save & post" is the primary action, since posting is the usual next step.
   Widget _buildSaveBar() {
-    return Container(
-      color: Colors.white,
+    final colors = context.colors;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        boxShadow: AppShadows.bar,
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           child: Row(
             children: [
               Expanded(
                 child: OutlinedButton(
                   onPressed: _saving ? null : () => _save(postNow: false),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: kOmniInk,
-                    side: const BorderSide(color: Color(0xFFD9E0EA)),
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
                   child: _saving && !_postingNow
-                      ? _spinner(kOmniInk)
-                      : const Text(
-                    'Save to inventory',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
+                      ? _spinner(colors.onSurface)
+                      : const Text('Save to inventory'),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: _saving ? null : () => _save(postNow: true),
                   icon: const Icon(Icons.storefront_outlined, size: 18),
                   label: _saving && _postingNow
-                      ? _spinner(kOmniInk)
-                      : const Text(
-                    'Save & post',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kOmniYellow,
-                    foregroundColor: kOmniInk,
-                    disabledBackgroundColor: kOmniYellow.withOpacity(0.45),
-                    elevation: 0,
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
+                      ? _spinner(colors.onSecondary)
+                      : const Text('Save & post'),
                 ),
               ),
             ],
@@ -338,189 +314,4 @@ class _AddItemScreenState extends State<AddItemScreen> {
     width: 22,
     child: CircularProgressIndicator(strokeWidth: 2.5, color: color),
   );
-
-  Widget _buildPhotoSection() {
-    final tileCount = _photos.length + (_canAddPhoto ? 1 : 0);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const _Label('Photos (up to 5)'),
-            Text(
-              '${_photos.length}/${ItemService.maxPhotos}',
-              style: const TextStyle(color: kOmniMuted, fontSize: 12),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 80,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: tileCount,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (context, index) {
-              if (index == _photos.length) {
-                return _AddPhotoTile(onTap: _saving ? null : _openPhotoSheet);
-              }
-              return _PhotoTile(
-                bytes: _photos[index],
-                onRemove: _saving ? null : () => _removePhoto(index),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildConditionChips() {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final condition in ItemCondition.values)
-          ChoiceChip(
-            label: Text(condition.label),
-            selected: _condition == condition,
-            onSelected: _saving
-                ? null
-                : (_) => setState(() => _condition = condition),
-            showCheckmark: false,
-            selectedColor: kOmniYellow,
-            backgroundColor: Colors.white,
-            side: BorderSide(
-              color: _condition == condition
-                  ? kOmniYellow
-                  : const Color(0xFFD9E0EA),
-            ),
-            labelStyle: TextStyle(
-              color: kOmniInk,
-              fontWeight: _condition == condition
-                  ? FontWeight.w700
-                  : FontWeight.w400,
-            ),
-          ),
-      ],
-    );
-  }
 }
-
-// -----------------------------------------------------------------------------
-// Small widgets and helpers
-// -----------------------------------------------------------------------------
-
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        color: kOmniInk,
-      ),
-    );
-  }
-}
-
-class _AddPhotoTile extends StatelessWidget {
-  const _AddPhotoTile({required this.onTap});
-
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: 80,
-        height: 80,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFB8C4D6), width: 1.5),
-        ),
-        child: const Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.add_a_photo_outlined, color: kOmniInk),
-            SizedBox(height: 4),
-            Text(
-              'Add photo',
-              style: TextStyle(fontSize: 11, color: kOmniMuted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PhotoTile extends StatelessWidget {
-  const _PhotoTile({required this.bytes, required this.onRemove});
-
-  final Uint8List bytes;
-  final VoidCallback? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 80,
-      height: 80,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.memory(
-              bytes,
-              width: 80,
-              height: 80,
-              fit: BoxFit.cover,
-            ),
-          ),
-          Positioned(
-            top: -6,
-            right: -6,
-            child: GestureDetector(
-              onTap: onRemove,
-              child: const CircleAvatar(
-                radius: 11,
-                backgroundColor: kOmniInk,
-                child: Icon(Icons.close, size: 14, color: Colors.white),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-InputDecoration _inputDecoration({required String hint}) => InputDecoration(
-  hintText: hint,
-  filled: true,
-  fillColor: Colors.white,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-  border: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: Color(0xFFD9E0EA)),
-  ),
-  enabledBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: Color(0xFFD9E0EA)),
-  ),
-  focusedBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: const BorderSide(color: kOmniInk, width: 1.2),
-  ),
-);

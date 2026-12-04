@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+
 /// Full-screen photo viewer. Swipe between photos, pinch to zoom.
 /// Shared by item pages so every photo opens the same way.
 class PhotoViewerScreen extends StatefulWidget {
@@ -29,13 +31,16 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final titleStyle = context.texts.titleLarge?.copyWith(color: colors.onPrimary);
+
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: colors.scrim,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        elevation: 0,
+        backgroundColor: colors.scrim,
+        foregroundColor: colors.onPrimary,
         centerTitle: true,
+        titleTextStyle: titleStyle,
         title: Text('${_index + 1}/${widget.urls.length}'),
       ),
       body: PageView.builder(
@@ -50,13 +55,13 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
             fit: BoxFit.contain,
             loadingBuilder: (context, child, progress) => progress == null
                 ? child
-                : const Center(
-              child: CircularProgressIndicator(color: Colors.white),
+                : Center(
+              child: CircularProgressIndicator(color: colors.onPrimary),
             ),
-            errorBuilder: (_, __, ___) => const Center(
+            errorBuilder: (_, __, ___) => Center(
               child: Icon(
                 Icons.broken_image_outlined,
-                color: Colors.white54,
+                color: colors.onPrimary.withValues(alpha: 0.5),
                 size: 48,
               ),
             ),
