@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/offer_summary.dart';
 import '../models/post_listing.dart';
 import '../models/trade_match.dart';
+import '../services/notifications_service.dart';
+import '../services/offers_service.dart';
 import '../services/profile_service.dart';
 import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
@@ -12,6 +15,7 @@ import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'all_listings_screen.dart';
+import 'offer_details_screen.dart';
 import 'post_details_screen.dart';
 import 'trade_chain_screen.dart';
 import '../widgets/notifications/notification_bell.dart';
@@ -52,15 +56,30 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _avatarUrl;
   String _displayName = '';
 
+  // Offers made to me that are still waiting for my answer.
+  final OffersService _offersService = OffersService();
+  List<OfferSummary> _receivedOffers = [];
+  bool _loadingOffers = true;
+  bool _offersFailed = false;
+  int _offersRequest = 0;
+
+  // Live updates: a new offer notice means the offers list may have changed.
+  final NotificationsController _notices = NotificationsController.instance;
+  final Set<String> _seenOfferNoticeIds = {};
+
   @override
   void initState() {
     super.initState();
     _loadListings();
     _loadProfile();
+    _loadReceivedOffers();
+    _notices.ensureStarted();
+    _notices.addListener(_onNoticesChanged);
   }
 
   @override
   void dispose() {
+    _notices.removeListener(_onNoticesChanged);
     _wantController.dispose();
     super.dispose();
   }
@@ -152,6 +171,60 @@ class _HomeScreenState extends State<HomeScreen> {
     } finally {
       if (mounted) setState(() => _loadingListings = false);
     }
+  }
+
+  /// Loads the offers made to me that are still pending. It uses the same
+  /// filter as the Trades tab, so both screens always show the same offers.
+  Future<void> _loadReceivedOffers() async {
+    if (!mounted) return;
+    final request = ++_offersRequest;
+    try {
+      final offers = await _offersService.fetchOffers();
+      if (!mounted || request != _offersRequest) return;
+      setState(() {
+        _receivedOffers = [
+          for (final offer in offers)
+            if (!offer.isSent && offer.isPending) offer,
+        ];
+        _offersFailed = false;
+      });
+    } catch (e) {
+      debugPrint('Home offers load failed: $e');
+      if (!mounted || request != _offersRequest) return;
+      // Keep the list already on screen and only flag the failure.
+      setState(() => _offersFailed = true);
+    } finally {
+      if (mounted && request == _offersRequest) {
+        setState(() => _loadingOffers = false);
+      }
+    }
+  }
+
+  /// Reloads everything on Home that depends on other screens.
+  Future<void> _refreshAll() async {
+    await Future.wait([_loadListings(), _loadReceivedOffers()]);
+  }
+
+  /// Waits for a screen opened from Home to close, then refreshes Home.
+  /// Accepting an offer, removing a post or posting an item can all change
+  /// what Home shows.
+  void _refreshAfter(Future<Object?> navigation) {
+    navigation.then((_) {
+      if (mounted) _refreshAll();
+    });
+  }
+
+  /// Runs whenever the notifications change. A notice id that has not been
+  /// seen before, for an offer event, means the offers list may have changed.
+  /// Read marks and deletions create no new ids, so they are ignored.
+  void _onNoticesChanged() {
+    var fresh = false;
+    for (final notice in _notices.items) {
+      if (notice.type.isOfferNotice && _seenOfferNoticeIds.add(notice.id)) {
+        fresh = true;
+      }
+    }
+    if (fresh) _loadReceivedOffers();
   }
 
   /// Signs the cover photo of each post and stores the URLs for the cards.
@@ -249,12 +322,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Opens the product page of a direct match. Making an offer happens there.
   void _openPost(PostListing post) {
-    Navigator.push(
+    _refreshAfter(Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PostDetailsScreen(postId: post.postId),
       ),
-    );
+    ));
   }
 
   /// Opens a match. A cycle opens the Trade Chain screen, where it can be
@@ -262,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openMatch(TradeMatch match) {
     final ring = match.ring;
     if (match.isCycle && ring != null) {
-      Navigator.push(
+      _refreshAfter(Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => TradeChainScreen(
@@ -270,14 +343,14 @@ class _HomeScreenState extends State<HomeScreen> {
             fromSearch: match.fromSearch,
           ),
         ),
-      );
+      ));
       return;
     }
     _openPost(match.post);
   }
 
   void _openSeeAll(String title, List<TradeMatch> matches) {
-    Navigator.push(
+    _refreshAfter(Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => AllListingsScreen(
@@ -287,7 +360,19 @@ class _HomeScreenState extends State<HomeScreen> {
           onMatchTap: _openMatch,
         ),
       ),
-    );
+    ));
+  }
+
+  void _openOffer(OfferSummary offer) {
+    _refreshAfter(Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OfferDetailsScreen(
+          offer: offer,
+          service: _offersService,
+        ),
+      ),
+    ));
   }
 
   void _onTab(OmniTab tab) {
@@ -295,19 +380,19 @@ class _HomeScreenState extends State<HomeScreen> {
       case OmniTab.home:
         break;
       case OmniTab.browse:
-        Navigator.pushNamed(context, '/browse');
+        _refreshAfter(Navigator.pushNamed(context, '/browse'));
         break;
       case OmniTab.inventory:
-        Navigator.pushNamed(context, '/inventory');
+        _refreshAfter(Navigator.pushNamed(context, '/inventory'));
         break;
       case OmniTab.trades:
-        Navigator.pushNamed(context, '/trades');
+        _refreshAfter(Navigator.pushNamed(context, '/trades'));
         break;
     }
   }
 
-  Future<void> _addItem() =>
-      Navigator.pushNamed(context, '/add-item').then((_) => _loadListings());
+  void _addItem() =>
+      _refreshAfter(Navigator.pushNamed(context, '/add-item'));
 
   // ---------------------------------------------------------------------------
   // Build
@@ -341,7 +426,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _loadListings,
+        onRefresh: _refreshAll,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.only(bottom: _bottomClearance),
@@ -395,18 +480,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       onMatchTap: _openMatch,
                     ),
 
-                    // Offers sent to you are not built yet, so this section
-                    // stays empty rather than showing unrelated listings.
                     const SizedBox(height: AppSpacing.xl),
-                    const SectionHeader(title: 'Offers for you'),
-                    const SizedBox(height: AppSpacing.md),
-                    _EmptyRow(
-                      icon: Icons.inbox_outlined,
-                      text: 'Offers on your posts show up here. '
-                          'You can also find them under Trades.',
-                      actionLabel: 'Open Trades',
-                      onAction: () => Navigator.pushNamed(context, '/trades'),
+                    SectionHeader(
+                      title: 'Offers for you',
+                      subtitle: _receivedOffers.isEmpty
+                          ? null
+                          : 'Waiting for your answer',
+                      actionLabel: _receivedOffers.isEmpty ? null : 'See all',
+                      onAction: () =>
+                          _refreshAfter(Navigator.pushNamed(context, '/trades')),
                     ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildOffersSection(),
                   ],
                 ),
               ),
@@ -423,6 +508,57 @@ class _HomeScreenState extends State<HomeScreen> {
         selected: OmniTab.home,
         onSelect: _onTab,
       ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Offers for you
+  // ---------------------------------------------------------------------------
+
+  Widget _buildOffersSection() {
+    if (_loadingOffers && _receivedOffers.isEmpty) {
+      return const SizedBox(
+        height: 120,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_receivedOffers.isEmpty) {
+      return _EmptyRow(
+        icon: _offersFailed ? Icons.cloud_off_rounded : Icons.inbox_outlined,
+        text: _offersFailed
+            ? 'Could not load offers. Pull down to retry.'
+            : 'Offers on your posts show up here. '
+            'You can also find them under Trades.',
+        actionLabel: 'Open Trades',
+        onAction: () => _refreshAfter(Navigator.pushNamed(context, '/trades')),
+      );
+    }
+
+    final shown = _receivedOffers.take(3).toList();
+    final hidden = _receivedOffers.length - shown.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final offer in shown)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: _IncomingOfferCard(
+              offer: offer,
+              onTap: () => _openOffer(offer),
+            ),
+          ),
+        if (hidden > 0)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () =>
+                  _refreshAfter(Navigator.pushNamed(context, '/trades')),
+              child: Text('View all ${_receivedOffers.length} offers'),
+            ),
+          ),
+      ],
     );
   }
 
@@ -683,6 +819,69 @@ class _EmptyRow extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// One offer someone made on one of my posts.
+class _IncomingOfferCard extends StatelessWidget {
+  const _IncomingOfferCard({required this.offer, required this.onTap});
+
+  final OfferSummary offer;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final colors = context.colors;
+    final lead = offer.offered.isEmpty ? null : offer.offered.first;
+
+    return AppCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 56,
+            height: 56,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: ItemPhoto(url: lead?.url, iconSize: 22),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${offer.otherName} offers',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.titleSmall,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  offer.offeredTitle.isEmpty ? 'Items' : offer.offeredTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.bodyMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'for ${offer.postTitle} · ${offer.createdLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.bodySmall
+                      ?.copyWith(color: colors.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+        ],
       ),
     );
   }
