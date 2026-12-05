@@ -8,6 +8,7 @@ import '../services/profile_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
+import '../widgets/notifications/notification_bell.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'post_details_screen.dart';
 
@@ -151,11 +152,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
         automaticallyImplyLeading: false,
         title: const Text('Browse'),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_none_rounded),
-            onPressed: () {}, // TODO: notifications
-          ),
+          const NotificationBell(),
           const ThemeToggleButton(),
           IconButton(
             tooltip: 'Profile',

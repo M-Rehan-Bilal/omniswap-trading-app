@@ -17,6 +17,7 @@ import 'screens/welcome_screen.dart';
 import 'services/user_service.dart';
 import 'theme/theme.dart';
 import 'widgets/common/common.dart';
+import 'screens/notifications_screen.dart';
 
 /// Lets code outside the widget tree (AuthGate) manage the app's routes.
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -114,7 +115,7 @@ Route<dynamic> _onGenerateRoute(RouteSettings settings) {
         page = const MyOffersScreen();
         break;
       case '/notifications':
-        page = const _ComingSoonScreen(title: 'Notifications');
+        page = const NotificationsScreen();
         break;
       case '/make-offer':
       // Needs the PostDetails of the post being offered for.

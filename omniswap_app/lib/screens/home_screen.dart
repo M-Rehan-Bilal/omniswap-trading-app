@@ -14,6 +14,7 @@ import '../widgets/omni_bottom_bar.dart';
 import 'all_listings_screen.dart';
 import 'post_details_screen.dart';
 import 'trade_chain_screen.dart';
+import '../widgets/notifications/notification_bell.dart';
 
 /// Room under the scroll content, so the last row clears the bottom bar.
 const double _bottomClearance = 110;
@@ -344,11 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('OmniSwap'),
         actions: [
-          IconButton(
-            tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_none_rounded),
-            onPressed: () => Navigator.pushNamed(context, '/notifications'),
-          ),
+          const NotificationBell(),
           const ThemeToggleButton(),
           IconButton(
             tooltip: 'Profile',
