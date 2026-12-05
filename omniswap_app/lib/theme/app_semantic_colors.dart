@@ -13,6 +13,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     required this.photoPlaceholderEnd,
     required this.photoPlaceholderIcon,
     required this.onMedia,
+    required this.heroStart,
+    required this.heroEnd,
   });
 
   static const AppSemanticColors light = AppSemanticColors(
@@ -22,6 +24,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     photoPlaceholderEnd: AppColors.gold,
     photoPlaceholderIcon: AppColors.ink,
     onMedia: AppColors.white,
+    heroStart: AppColors.heroStart,
+    heroEnd: AppColors.heroEnd,
   );
 
   static const AppSemanticColors dark = AppSemanticColors(
@@ -33,6 +37,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     photoPlaceholderIcon: AppColors.ink,
     // Photos and dark scrims look the same in both modes, so this stays white.
     onMedia: AppColors.white,
+    heroStart: AppColors.darkHeroStart,
+    heroEnd: AppColors.darkHeroEnd,
   );
 
   final Color success;
@@ -43,9 +49,14 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
   /// Icon drawn on the gradient placeholder shown when a photo is missing.
   final Color photoPlaceholderIcon;
 
-  /// Text and icons drawn over photos or dark scrims (photo viewer,
-  /// upload overlay). Never use onPrimary there, because it changes by mode.
+  /// Text and icons drawn over photos, dark scrims and the hero header.
+  /// Never use onPrimary there, because it changes by mode.
   final Color onMedia;
+
+  /// Top and bottom colour of the hero header gradient. The app bar on
+  /// Home uses [heroStart], so the bar and the header read as one block.
+  final Color heroStart;
+  final Color heroEnd;
 
   @override
   AppSemanticColors copyWith({
@@ -55,6 +66,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
     Color? photoPlaceholderEnd,
     Color? photoPlaceholderIcon,
     Color? onMedia,
+    Color? heroStart,
+    Color? heroEnd,
   }) {
     return AppSemanticColors(
       success: success ?? this.success,
@@ -64,6 +77,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       photoPlaceholderEnd: photoPlaceholderEnd ?? this.photoPlaceholderEnd,
       photoPlaceholderIcon: photoPlaceholderIcon ?? this.photoPlaceholderIcon,
       onMedia: onMedia ?? this.onMedia,
+      heroStart: heroStart ?? this.heroStart,
+      heroEnd: heroEnd ?? this.heroEnd,
     );
   }
 
@@ -84,6 +99,8 @@ class AppSemanticColors extends ThemeExtension<AppSemanticColors> {
       photoPlaceholderIcon:
       Color.lerp(photoPlaceholderIcon, other.photoPlaceholderIcon, t)!,
       onMedia: Color.lerp(onMedia, other.onMedia, t)!,
+      heroStart: Color.lerp(heroStart, other.heroStart, t)!,
+      heroEnd: Color.lerp(heroEnd, other.heroEnd, t)!,
     );
   }
 }

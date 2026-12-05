@@ -35,12 +35,16 @@ abstract final class AppTheme {
     surfaceContainerHighest: AppColors.chip,
     outline: AppColors.outline,
     outlineVariant: AppColors.divider,
+    // Snack bars read these two.
+    inverseSurface: AppColors.snack,
+    onInverseSurface: AppColors.white,
+    inversePrimary: AppColors.yellow,
   );
 
   static final ColorScheme _darkScheme = ColorScheme.dark(
     primary: AppColors.darkPrimary,
     // The light blue needs dark text. White on it is only about 3:1.
-    // Buttons, snack bars and the header all read from this pair.
+    // Buttons and the header all read from this pair.
     onPrimary: AppColors.darkBackground,
     primaryContainer: AppColors.darkPrimaryContainer,
     onPrimaryContainer: AppColors.darkPrimary,
@@ -61,6 +65,9 @@ abstract final class AppTheme {
     surfaceContainerHighest: AppColors.darkChip,
     outline: AppColors.darkOutline,
     outlineVariant: AppColors.darkDivider,
+    inverseSurface: AppColors.darkSnack,
+    onInverseSurface: AppColors.darkInk,
+    inversePrimary: AppColors.yellow,
   );
 
   static ThemeData _build(ColorScheme scheme, AppSemanticColors semantic) {
@@ -161,13 +168,29 @@ abstract final class AppTheme {
         modalBackgroundColor: scheme.surface,
         surfaceTintColor: Colors.transparent,
       ),
+      // A dark, floating pill with a thin outline. It looks the same on the
+      // blue header, on white pages and in dark mode. The action button
+      // (for example "Undo") is yellow.
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: scheme.primary,
-        contentTextStyle:
-        textTheme.bodyMedium?.copyWith(color: scheme.onPrimary),
+        backgroundColor: scheme.inverseSurface,
+        elevation: 6,
+        insetPadding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          0,
+          AppSpacing.lg,
+          AppSpacing.lg,
+        ),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onInverseSurface,
+          fontWeight: FontWeight.w600,
+        ),
+        actionTextColor: scheme.inversePrimary,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(
+            color: scheme.onInverseSurface.withValues(alpha: 0.12),
+          ),
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(

@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../models/inventory_item.dart';
 import '../models/post_listing.dart';
 import '../models/trade_match.dart';
-import '../services/item_service.dart';
 import '../services/profile_service.dart';
 import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
 import '../theme/theme.dart';
+import '../widgets/app_hero.dart';
 import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/omni_bottom_bar.dart';
@@ -27,18 +27,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TradeService _service = TradeService();
-  final ItemService _items = ItemService();
   final ProfileService _profileService = ProfileService();
   final TextEditingController _wantController = TextEditingController();
 
   // Listings
   List<PostListing> _myPosts = [];
 
-  /// Every available item I own, posted or not. Feeds the "I have" dropdown.
-  List<InventoryItem> _inventory = [];
-
-  /// Matches for each of my active posts, keyed by post id.
-  Map<String, List<TradeMatch>> _matchesByPostId = {};
+  /// Matches for each of my posts, keyed by the post's cover item id.
+  Map<String, List<TradeMatch>> _matchesByItemId = {};
   bool _loadingListings = true;
 
   /// Signed photo URLs, keyed by storage path.
@@ -85,22 +81,22 @@ class _HomeScreenState extends State<HomeScreen> {
   // Derived data
   // ---------------------------------------------------------------------------
 
-  InventoryItem? _itemById(String id) {
-    for (final item in _inventory) {
-      if (item.id == id) return item;
+  /// Unique inventory items (one item can be posted in several places).
+  List<PostListing> get _myItems {
+    final seen = <String>{};
+    return _myPosts.where((p) => seen.add(p.itemId)).toList();
+  }
+
+  PostListing? get _selectedItem {
+    for (final item in _myItems) {
+      if (item.itemId == _selectedItemId) return item;
     }
     return null;
   }
 
-  /// The item picked in the "I have" dropdown.
-  InventoryItem? get _selectedItem {
-    final id = _selectedItemId;
-    return id == null ? null : _itemById(id);
-  }
-
   /// Every unique match (direct or cyclic) for any of my posts.
   List<TradeMatch> get _matchPosts => mergeTradeMatches([
-    for (final list in _matchesByPostId.values) ...list,
+    for (final list in _matchesByItemId.values) ...list,
   ]);
 
   String? _urlFor(PostListing post) {
@@ -108,13 +104,19 @@ class _HomeScreenState extends State<HomeScreen> {
     return path == null ? null : _urlByPath[path];
   }
 
+  /// "Eesha Rehan" becomes "Eesha". Empty until the profile loads.
+  String get _firstName {
+    final name = _displayName.trim();
+    return name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
+  }
+
   // ---------------------------------------------------------------------------
   // Data
   // ---------------------------------------------------------------------------
 
-  void _showMessage(String text) {
+  void _showMessage(String text, {AppMessageKind? kind}) {
     if (!mounted) return;
-    showAppMessage(context, text);
+    showAppMessage(context, text, kind: kind ?? AppMessageKind.info);
   }
 
   Future<void> _loadListings() async {
@@ -122,7 +124,6 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final mine = await _service.fetchMyActivePosts();
       final others = await _service.fetchOtherActivePosts();
-      final inventory = await _items.fetchMyInventory();
 
       final finder = TradeCycleFinder(
         posts: [...mine, ...others],
@@ -130,21 +131,23 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
       final matches = <String, List<TradeMatch>>{
-        for (final post in mine) post.postId: finder.matchesFor(post),
+        for (final post in mine) post.itemId: finder.matchesFor(post),
       };
 
       if (!mounted) return;
       setState(() {
         _myPosts = mine;
-        _matchesByPostId = matches;
-        _inventory = inventory;
-        // Clear the selection if the item is no longer available.
+        _matchesByItemId = matches;
+        // Clear the selection if the selected item is no longer listed.
         if (_selectedItem == null) _selectedItemId = null;
       });
 
       await _signCovers(_matchPosts.map((m) => m.post));
     } catch (_) {
-      _showMessage('Could not load your listings. Pull down to retry.');
+      _showMessage(
+        'Could not load your listings. Pull down to retry.',
+        kind: AppMessageKind.error,
+      );
     } finally {
       if (mounted) setState(() => _loadingListings = false);
     }
@@ -177,11 +180,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _showMessage('Choose an item you have.');
       return;
     }
-    final postId = item.postId;
-    if (postId == null) {
-      _showMessage('Post "${item.title}" first. Only posted items can be traded.');
-      return;
-    }
     final wantKey = normalizeModelKey(want);
     if (want.isEmpty || wantKey.isEmpty) {
       _showMessage('Type the item you want.');
@@ -194,77 +192,55 @@ class _HomeScreenState extends State<HomeScreen> {
       // Fresh data, so the search never uses an old snapshot.
       final mine = await _service.fetchMyActivePosts();
       final others = await _service.fetchOtherActivePosts();
-
-      PostListing? start;
-      for (final post in mine) {
-        if (post.postId == postId) {
-          start = post;
-          break;
-        }
-      }
-      final startPost = start;
-      if (startPost == null) {
-        _showMessage('This item is no longer in an active post. '
-            'Post it again to trade.');
-        return;
-      }
+      final start = mine.firstWhere(
+            (p) => p.postId == item.postId,
+        orElse: () => item,
+      );
 
       final finder = TradeCycleFinder(
         posts: [...mine, ...others],
         userId: _service.currentUserId,
       );
-      final results = finder.searchFor(startPost, wantKey);
+      final results = finder.searchFor(start, wantKey);
 
       if (!mounted) return;
       setState(() {
         _results = results;
-        _resultsTitle = 'Trades for ${startPost.displayTitle} → $want';
+        _resultsTitle = 'Trades for ${item.displayTitle} → $want';
         _hasSearched = true;
       });
       await _signCovers(results.map((m) => m.post));
     } catch (_) {
-      _showMessage('Search failed. Check your connection and try again.');
+      _showMessage(
+        'Search failed. Check your connection and try again.',
+        kind: AppMessageKind.error,
+      );
     } finally {
       if (mounted) setState(() => _searching = false);
     }
   }
 
-  /// Picks an item from the dropdown. Unposted items cannot be traded yet,
-  /// so they are not selected.
-  void _onItemPicked(String? value) {
-    if (value == null) return;
-    final item = _itemById(value);
-    if (item == null) return;
-
-    if (!item.isPosted) {
-      _showMessage('Post "${item.title}" first. Only posted items can be traded.');
-      return;
-    }
-    setState(() => _selectedItemId = value);
-  }
-
   void _swapFields() {
     final currentItem = _selectedItem;
-    final typedKey = normalizeModelKey(_wantController.text);
+    final typedWant = normalizeModelKey(_wantController.text);
 
-    InventoryItem? match;
-    if (typedKey.isNotEmpty) {
-      for (final item in _inventory) {
-        if (normalizeModelKey(item.title) == typedKey) {
-          match = item;
-          break;
-        }
+    String? newSelectedId;
+    for (final item in _myItems) {
+      if (item.itemKeys.contains(typedWant)) {
+        newSelectedId = item.itemId;
+        break;
       }
-      if (match == null) {
-        _showMessage(
-          'That item is not in your inventory, so "I have" was cleared.',
-        );
-      }
+    }
+
+    if (newSelectedId == null && typedWant.isNotEmpty) {
+      _showMessage(
+        'That item is not one of your posted items, so "I have" was cleared.',
+      );
     }
 
     setState(() {
-      _selectedItemId = match?.id;
-      _wantController.text = currentItem?.title ?? '';
+      _selectedItemId = newSelectedId;
+      _wantController.text = currentItem?.modelName ?? '';
       _results = [];
       _hasSearched = false;
     });
@@ -277,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute(
         builder: (_) => PostDetailsScreen(postId: post.postId),
       ),
-    ).then((_) => _loadListings());
+    );
   }
 
   /// Opens a match. A cycle opens the Trade Chain screen, where it can be
@@ -291,10 +267,9 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_) => TradeChainScreen(
             ring: ring,
             fromSearch: match.fromSearch,
-            wantKey: match.wantKey,
           ),
         ),
-      ).then((_) => _loadListings());
+      );
       return;
     }
     _openPost(match.post);
@@ -311,28 +286,27 @@ class _HomeScreenState extends State<HomeScreen> {
           onMatchTap: _openMatch,
         ),
       ),
-    ).then((_) => _loadListings());
+    );
   }
 
-  /// Other tabs can change my items, so Home reloads when I come back.
   void _onTab(OmniTab tab) {
     switch (tab) {
       case OmniTab.home:
         break;
       case OmniTab.browse:
-        Navigator.pushNamed(context, '/browse')
-            .then((_) => _loadListings());
+        Navigator.pushNamed(context, '/browse');
         break;
       case OmniTab.inventory:
-        Navigator.pushNamed(context, '/inventory')
-            .then((_) => _loadListings());
+        Navigator.pushNamed(context, '/inventory');
         break;
       case OmniTab.trades:
-        Navigator.pushNamed(context, '/trades')
-            .then((_) => _loadListings());
+        Navigator.pushNamed(context, '/trades');
         break;
     }
   }
+
+  Future<void> _addItem() =>
+      Navigator.pushNamed(context, '/add-item').then((_) => _loadListings());
 
   // ---------------------------------------------------------------------------
   // Build
@@ -340,9 +314,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final semantic = context.semantic;
+    final onHero = semantic.onMedia;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('OmniSwap'),
+        // Same colour as the top of the header, so the bar and the header
+        // read as one block.
+        backgroundColor: semantic.heroStart,
+        foregroundColor: onHero,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        title: Text(
+          'OmniSwap',
+          style: context.texts.titleLarge?.copyWith(color: onHero),
+        ),
         actions: [
           IconButton(
             tooltip: 'Notifications',
@@ -362,61 +347,78 @@ class _HomeScreenState extends State<HomeScreen> {
         onRefresh: _loadListings,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            _bottomClearance,
-          ),
+          padding: const EdgeInsets.only(bottom: _bottomClearance),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildSwapCard(),
+              _HomeHeader(firstName: _firstName),
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildSwapCard(),
 
-              // Results appear only after Find Trade has run.
-              if (_hasSearched) ...[
-                const SizedBox(height: AppSpacing.xl),
-                SectionHeader(title: 'Results', subtitle: _resultsTitle),
-                const SizedBox(height: AppSpacing.md),
-                _CardRow(
-                  matches: _results,
-                  emptyText: 'No trades or cycles found right now.',
-                  loading: false,
-                  urlFor: _urlFor,
-                  onMatchTap: _openMatch,
+                    // Results appear only after Find Trade has run.
+                    if (_hasSearched) ...[
+                      const SizedBox(height: AppSpacing.xl),
+                      SectionHeader(title: 'Results', subtitle: _resultsTitle),
+                      const SizedBox(height: AppSpacing.md),
+                      _CardRow(
+                        matches: _results,
+                        emptyText: 'No trades found right now. Try a shorter '
+                            'name, such as "iPhone" instead of "iPhone 15 Pro".',
+                        loading: false,
+                        urlFor: _urlFor,
+                        onMatchTap: _openMatch,
+                      ),
+                    ],
+
+                    const SizedBox(height: AppSpacing.xl),
+                    SectionHeader(
+                      title: 'Matches for you',
+                      subtitle: _matchPosts.isEmpty
+                          ? null
+                          : 'People who want what you have',
+                      actionLabel: _matchPosts.isEmpty ? null : 'See all',
+                      onAction: () =>
+                          _openSeeAll('Matches for you', _matchPosts),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _CardRow(
+                      matches: _matchPosts,
+                      emptyText: _myItems.isEmpty
+                          ? 'Post an item to see who wants it.'
+                          : 'No matches yet. We check again whenever you '
+                          'open the app.',
+                      emptyActionLabel: _myItems.isEmpty ? 'Add an item' : null,
+                      onEmptyAction: _myItems.isEmpty ? _addItem : null,
+                      loading: _loadingListings && _matchPosts.isEmpty,
+                      urlFor: _urlFor,
+                      onMatchTap: _openMatch,
+                    ),
+
+                    // Offers sent to you are not built yet, so this section
+                    // stays empty rather than showing unrelated listings.
+                    const SizedBox(height: AppSpacing.xl),
+                    const SectionHeader(title: 'Offers for you'),
+                    const SizedBox(height: AppSpacing.md),
+                    _EmptyRow(
+                      icon: Icons.inbox_outlined,
+                      text: 'Offers on your posts show up here. '
+                          'You can also find them under Trades.',
+                      actionLabel: 'Open Trades',
+                      onAction: () => Navigator.pushNamed(context, '/trades'),
+                    ),
+                  ],
                 ),
-              ],
-
-              const SizedBox(height: AppSpacing.xl),
-              SectionHeader(
-                title: 'Matches for you',
-                actionLabel: 'See all',
-                onAction: () => _openSeeAll('Matches for you', _matchPosts),
               ),
-              const SizedBox(height: AppSpacing.md),
-              _CardRow(
-                matches: _matchPosts,
-                emptyText: _myPosts.isEmpty
-                    ? 'Post an item to see who wants it.'
-                    : 'No trades or cycles for your listings yet.',
-                loading: _loadingListings && _matchPosts.isEmpty,
-                urlFor: _urlFor,
-                onMatchTap: _openMatch,
-              ),
-
-              // Offers sent to you are not built yet, so this section stays
-              // empty rather than showing unrelated listings.
-              const SizedBox(height: AppSpacing.xl),
-              const SectionHeader(title: 'Offers for you'),
-              const SizedBox(height: AppSpacing.md),
-              const _EmptyRow(text: 'Offers sent to you will appear here.'),
             ],
           ),
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () =>
-            Navigator.pushNamed(context, '/add-item').then((_) => _loadListings()),
+        onPressed: _addItem,
         child: const Icon(Icons.add, size: 30),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
@@ -432,74 +434,136 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildSwapCard() {
-    final items = _inventory;
+    final items = _myItems;
     final colors = context.colors;
+    final noItems = !_loadingListings && items.isEmpty;
 
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'What do you want to swap?',
+            'Find a swap',
             style: context.texts.titleLarge,
           ),
-          const SizedBox(height: AppSpacing.lg),
-          const SectionLabel('I have'),
-          const SizedBox(height: AppSpacing.sm),
-          DropdownButtonFormField<String>(
-            value: _selectedItem?.id,
-            isExpanded: true,
-            decoration: InputDecoration(
-              hintText: _loadingListings
-                  ? 'Loading your items...'
-                  : items.isEmpty
-                  ? 'Add an item first'
-                  : 'Select an item',
-            ),
-            items: [
-              for (final item in items)
-                DropdownMenuItem<String>(
-                  value: item.id,
-                  child: Text(
-                    item.isPosted ? item.title : '${item.title}  (not posted)',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-            ],
-            onChanged: items.isEmpty ? null : _onItemPicked,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          const SectionLabel('I want'),
-          const SizedBox(height: AppSpacing.sm),
-          TextField(
-            controller: _wantController,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _findTrade(),
-            decoration: const InputDecoration(
-              hintText: 'Search a model, e.g. iPhone',
-              prefixIcon: Icon(Icons.search_rounded),
-            ),
-          ),
           const SizedBox(height: AppSpacing.xs),
-          Center(
-            child: IconButton(
-              tooltip: 'Swap',
-              onPressed: _swapFields,
-              icon: Icon(Icons.swap_vert_rounded, color: colors.onSurface),
-            ),
+          Text(
+            'Pick one of your posted items, then say what you want.',
+            style: context.texts.bodySmall,
           ),
-          ElevatedButton(
-            onPressed: _searching ? null : _findTrade,
-            child: _searching
-                ? SizedBox(
-              height: 22,
-              width: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: colors.onSecondary,
+          const SizedBox(height: AppSpacing.lg),
+          if (noItems) ...[
+            const InfoBanner(
+              icon: Icons.storefront_outlined,
+              message: 'You have no posted items yet. Add an item and post '
+                  'it to start swapping.',
+              highlighted: true,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            OutlinedButton.icon(
+              onPressed: _addItem,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Add an item'),
+            ),
+          ] else ...[
+            const FieldLabel('I have'),
+            const SizedBox(height: AppSpacing.sm),
+            DropdownButtonFormField<String>(
+              value: _selectedItem?.itemId,
+              isExpanded: true,
+              decoration: InputDecoration(
+                prefixIcon: Icon(Icons.inventory_2_outlined,
+                    color: colors.primary),
+                hintText:
+                _loadingListings ? 'Loading your items...' : 'Select an item',
               ),
-            )
-                : const Text('Find Trade'),
+              items: [
+                for (final item in items)
+                  DropdownMenuItem<String>(
+                    value: item.itemId,
+                    child: Text(
+                      item.displayTitle,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: items.isEmpty
+                  ? null
+                  : (value) => setState(() => _selectedItemId = value),
+            ),
+            Center(
+              child: IconButton(
+                tooltip: 'Swap the two fields',
+                onPressed: _swapFields,
+                icon: Icon(Icons.swap_vert_rounded, color: colors.primary),
+              ),
+            ),
+            const FieldLabel('I want'),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: _wantController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _findTrade(),
+              decoration: const InputDecoration(
+                hintText: 'e.g. iPhone, PS5, Laptop',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            ElevatedButton(
+              onPressed: _searching ? null : _findTrade,
+              child: _searching
+                  ? SizedBox(
+                height: 22,
+                width: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: colors.onSecondary,
+                ),
+              )
+                  : const Text('Find trade'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Header
+// -----------------------------------------------------------------------------
+
+/// Greeting in the hero gradient under the app bar.
+class _HomeHeader extends StatelessWidget {
+  const _HomeHeader({required this.firstName});
+
+  final String firstName;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final onHero = context.semantic.onMedia;
+    final greeting = firstName.isEmpty ? 'Welcome back' : 'Hi, $firstName';
+
+    return AppHero(
+      safeTop: false,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        AppSpacing.xl,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(greeting, style: texts.headlineMedium),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'What would you like to swap today?',
+            style: texts.bodyMedium?.copyWith(
+              color: onHero.withValues(alpha: 0.85),
+            ),
           ),
         ],
       ),
@@ -519,10 +583,14 @@ class _CardRow extends StatelessWidget {
     required this.loading,
     required this.urlFor,
     required this.onMatchTap,
+    this.emptyActionLabel,
+    this.onEmptyAction,
   });
 
   final List<TradeMatch> matches;
   final String emptyText;
+  final String? emptyActionLabel;
+  final VoidCallback? onEmptyAction;
   final bool loading;
   final String? Function(PostListing post) urlFor;
   final ValueChanged<TradeMatch> onMatchTap;
@@ -538,7 +606,12 @@ class _CardRow extends StatelessWidget {
       );
     }
     if (matches.isEmpty) {
-      return _EmptyRow(text: emptyText);
+      return _EmptyRow(
+        icon: Icons.search_off_rounded,
+        text: emptyText,
+        actionLabel: emptyActionLabel,
+        onAction: onEmptyAction,
+      );
     }
 
     return SizedBox(
@@ -564,22 +637,54 @@ class _CardRow extends StatelessWidget {
   }
 }
 
-/// A full-width card with one line of muted text, for empty sections.
+/// A full-width card for an empty section: icon, one short sentence, and an
+/// optional button that says what to do next.
 class _EmptyRow extends StatelessWidget {
-  const _EmptyRow({required this.text});
+  const _EmptyRow({
+    required this.icon,
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+  });
 
+  final IconData icon;
   final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
+    final label = actionLabel;
+    final action = onAction;
+
     return SizedBox(
       width: double.infinity,
       child: AppCard(
         padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: context.texts.bodySmall,
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 24, color: colors.primary),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: context.texts.bodyMedium
+                  ?.copyWith(color: colors.onSurfaceVariant),
+            ),
+            if (label != null && action != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              OutlinedButton(onPressed: action, child: Text(label)),
+            ],
+          ],
         ),
       ),
     );
