@@ -120,6 +120,7 @@ class TradeCycleFinder {
           cycleLength: cycle.length,
           ring: cycle.posts,
           fromSearch: true,
+          wantKey: wantKey,
         ),
     ];
 

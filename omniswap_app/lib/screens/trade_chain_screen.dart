@@ -6,17 +6,20 @@ import '../services/cycle_service.dart';
 import '../services/post_details_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
+import '../widgets/contact_section.dart';
+import 'offer_item_detail_screen.dart';
 
-/// The Trade Chain page for one cycle. Shows each person in the ring, what
-/// they give, and who receives it. The button proposes the trade. Everyone
-/// in the chain must accept it before any item moves.
+/// The Trade Chain page for one cycle, shown before the proposal is sent.
 ///
-/// [ring] starts with the signed-in user's own post, as propose_cycle needs.
+/// Each step is one person's post: their details, every item they give
+/// (tap to open the item page), and their contact. The chain order starts
+/// with the signed-in user's own post, as propose_cycle needs.
 class TradeChainScreen extends StatefulWidget {
   const TradeChainScreen({
     super.key,
     required this.ring,
     required this.fromSearch,
+    this.wantKey,
     this.postService,
     this.cycleService,
   });
@@ -26,6 +29,9 @@ class TradeChainScreen extends StatefulWidget {
 
   /// True for Find Trade cycles. See TradeMatch.fromSearch.
   final bool fromSearch;
+
+  /// The normalised searched item. Needed for Find Trade cycles.
+  final String? wantKey;
 
   /// Optional, so tests can inject fake services.
   final PostDetailsService? postService;
@@ -98,6 +104,7 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
       await _cycles.proposeCycle(
         ring: widget.ring,
         fromSearch: widget.fromSearch,
+        wantedKey: widget.wantKey,
       );
       messenger.showSnackBar(const SnackBar(
         content: Text('Trade proposed. Everyone in the chain must accept it.'),
@@ -113,6 +120,21 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
     } finally {
       if (mounted) setState(() => _proposing = false);
     }
+  }
+
+  /// Opens one item's full page. Previous and Next move through that post's items.
+  void _openItem(PostDetails post, int index, String? myId) {
+    final mine = post.ownerId == myId;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OfferItemDetailScreen(
+          items: post.items,
+          initialIndex: index,
+          subtitle: mine ? 'Your post' : "From ${post.owner.name}'s post",
+        ),
+      ),
+    );
   }
 
   @override
@@ -138,6 +160,8 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
     if (details == null) return const SizedBox.shrink();
 
     final myId = _posts.currentUserId;
+    final n = details.length;
+    final itemTotal = details.fold<int>(0, (sum, d) => sum + d.items.length);
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -157,19 +181,27 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
           ),
         ],
         const SizedBox(height: AppSpacing.lg),
-        for (var i = 0; i < details.length; i++) ...[
+        Text(
+          '$n people · $itemTotal ${itemTotal == 1 ? 'item' : 'items'} in total',
+          style: context.texts.labelMedium
+              ?.copyWith(color: context.colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        for (var i = 0; i < n; i++) ...[
           _ChainStep(
             details: details[i],
+            giveLabel: details[(i + 1) % n].ownerId == myId
+                ? 'Gives to you'
+                : 'Gives to ${details[(i + 1) % n].owner.name}',
             isMine: details[i].ownerId == myId,
+            onOpenItem: (index) => _openItem(details[i], index, myId),
           ),
-          _Connector(
-            text: 'gives to ${details[(i + 1) % details.length].owner.name}',
-          ),
+          if (i < n - 1) const _Connector(),
         ],
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.lg),
         Text(
-          'The chain closes back to ${details.first.owner.name}, '
-              'so every person gives and receives once.',
+          'The chain closes back to ${details.first.owner.name}, so every '
+              'person gives and receives once.',
           textAlign: TextAlign.center,
           style: context.texts.bodySmall,
         ),
@@ -218,134 +250,234 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
 // Widgets
 // -----------------------------------------------------------------------------
 
-/// One person's post in the chain: owner, location, and the items they give.
+/// One person's step in the chain: who they are, what they give, and how to
+/// reach them. The step for the signed-in user has no contact section.
 class _ChainStep extends StatelessWidget {
-  const _ChainStep({required this.details, required this.isMine});
+  const _ChainStep({
+    required this.details,
+    required this.giveLabel,
+    required this.isMine,
+    required this.onOpenItem,
+  });
 
   final PostDetails details;
+
+  /// "Gives to Ali" or "Gives to you".
+  final String giveLabel;
+  final bool isMine;
+
+  /// Called with the index of the tapped item in [details.items].
+  final ValueChanged<int> onOpenItem;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final items = details.items;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _OwnerHeader(owner: details.owner, isMine: isMine),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              Expanded(child: SectionLabel(giveLabel)),
+              Text(
+                '${items.length} ${items.length == 1 ? 'item' : 'items'} · '
+                    '${details.conditionSummary}',
+                style: texts.bodySmall,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (var i = 0; i < items.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _ItemRow(
+                item: items[i],
+                onTap: () => onOpenItem(i),
+              ),
+            ),
+          if (!isMine) ...[
+            const SizedBox(height: AppSpacing.md),
+            const Divider(height: 1),
+            const SizedBox(height: AppSpacing.lg),
+            const SectionLabel('Contact'),
+            const SizedBox(height: AppSpacing.md),
+            _ContactBlock(owner: details.owner),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Avatar, name, location, and rating (or a "Your post" chip).
+class _OwnerHeader extends StatelessWidget {
+  const _OwnerHeader({required this.owner, required this.isMine});
+
+  final PostOwner owner;
   final bool isMine;
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final colors = context.colors;
-    final owner = details.owner;
-    final items = details.items;
 
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Row(
+      children: [
+        AppAvatar(
+          name: owner.name,
+          url: owner.avatarUrl,
+          radius: 24,
+          ringed: true,
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AppAvatar(
-                name: owner.name,
-                url: owner.avatarUrl,
-                radius: 20,
+              Text(
+                owner.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: texts.titleMedium,
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      owner.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: texts.titleSmall,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                children: [
+                  Icon(Icons.place_rounded,
+                      size: 14, color: colors.onSurfaceVariant),
+                  const SizedBox(width: AppSpacing.xs),
+                  Flexible(
+                    child: Text(
                       owner.location,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: texts.bodySmall,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              if (isMine)
-                const StatusChip(label: 'Your post', tone: ChipTone.accent),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-              itemBuilder: (_, i) => _ItemThumb(item: items[i]),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '${items.length} ${items.length == 1 ? 'item' : 'items'} · '
-                '${details.conditionSummary}',
-            style: texts.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        isMine
+            ? const StatusChip(label: 'Your post', tone: ChipTone.accent)
+            : RatingChip(rating: owner.rating),
+      ],
     );
   }
 }
 
-/// One item in a chain step: its cover photo and title.
-class _ItemThumb extends StatelessWidget {
-  const _ItemThumb({required this.item});
+/// One item of a post: photo, title, condition and photo count. Tapping it
+/// opens the full item page, the same as in offers.
+class _ItemRow extends StatelessWidget {
+  const _ItemRow({required this.item, required this.onTap});
 
   final PostDetailItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 64,
-      child: Column(
-        children: [
-          SizedBox(
-            width: 64,
-            height: 64,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: ItemPhoto(url: item.coverUrl, iconSize: 22),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            item.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: context.texts.labelMedium,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The arrow between two steps: who receives what from the step above.
-class _Connector extends StatelessWidget {
-  const _Connector({required this.text});
-
-  final String text;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final texts = context.texts;
+    final photos = item.photoCount;
 
+    return Material(
+      color: colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 52,
+                height: 52,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  child: ItemPhoto(url: item.coverUrl, iconSize: 20),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: texts.titleSmall,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Row(
+                      children: [
+                        StatusChip(label: item.condition.label),
+                        if (photos > 0) ...[
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            '$photos ${photos == 1 ? 'photo' : 'photos'}',
+                            style: texts.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded,
+                  color: colors.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The owner's WhatsApp number, with copy, call and WhatsApp buttons.
+class _ContactBlock extends StatelessWidget {
+  const _ContactBlock({required this.owner});
+
+  final PostOwner owner;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = owner.phone;
+    if (phone == null || phone.isEmpty) {
+      return const InfoBanner(
+        icon: Icons.lock_outline_rounded,
+        message: 'Contact details are not available right now.',
+      );
+    }
+    return ContactSection(
+      number: phone,
+      whatsappMessage:
+      'Hi ${owner.name}, I am contacting you about our OmniSwap trade.',
+    );
+  }
+}
+
+/// The arrow between two steps.
+class _Connector extends StatelessWidget {
+  const _Connector();
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Column(
-        children: [
-          Icon(Icons.arrow_downward_rounded, color: colors.primary),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: context.texts.bodySmall,
-          ),
-        ],
+      child: Center(
+        child: Icon(
+          Icons.arrow_downward_rounded,
+          color: context.colors.primary,
+        ),
       ),
     );
   }
