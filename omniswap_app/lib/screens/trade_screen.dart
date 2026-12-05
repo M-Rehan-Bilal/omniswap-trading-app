@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/offer_details.dart';
 import '../models/trade_participant.dart';
 import '../models/trade_summary.dart';
 import '../services/cycle_service.dart';
 import '../services/trade_action_service.dart';
+import '../services/trade_details_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
-import '../widgets/contact_section.dart';
+import '../widgets/offer_detail_sections.dart';
+import 'offer_item_detail_screen.dart';
 import 'verify_item_screen.dart';
 
-/// The trade page for a direct trade or a cycle. It changes with the stage:
-///   proposed: review the people and items, then accept, decline or withdraw.
-///   pending:  show my trade code, contacts, and verify the items I receive.
-///   closed:   show the outcome.
+/// The trade page for a direct trade or a cycle. It follows the stage:
+///   proposed: check the items and people, then accept, decline or withdraw.
+///   pending:  show my trade code, check and verify what I receive.
+///   closed:   show the outcome. Items and people stay reachable.
 class TradeScreen extends StatefulWidget {
   const TradeScreen({super.key, required this.tradeId});
 
@@ -27,6 +30,7 @@ class _TradeScreenState extends State<TradeScreen> {
   final SupabaseClient _client = Supabase.instance.client;
   final CycleService _cycles = CycleService();
   final TradeActionService _trades = TradeActionService();
+  final TradeDetailsService _details = TradeDetailsService();
 
   _TradeData? _data;
   bool _loading = true;
@@ -69,38 +73,32 @@ class _TradeScreenState extends State<TradeScreen> {
           .eq('user_id', me)
           .maybeSingle();
 
-      // 3. Everyone in the trade, with progress. Names come from here.
+      // 3. Everyone in the trade, with progress.
       final people = await _cycles.fetchParticipants(widget.tradeId);
-      final names = {for (final p in people) p.userId: p.name};
 
-      // 4. The items, with who gives them to whom.
-      final rows = await _client
-          .from('trade_items')
-          .select('giver_user_id, receiver_user_id, '
-          'items(title, item_images(position, storage_key))')
-          .eq('trade_id', widget.tradeId);
+      // 4. Every item with full details and photos, and who gives it to whom.
+      final exchanges = await _details.fetchExchanges(widget.tradeId);
 
-      final exchanges = <_Exchange>[];
-      for (final raw in rows) {
-        final row = raw as Map<String, dynamic>;
-        final item = row['items'] as Map<String, dynamic>;
-        final giver = row['giver_user_id'] as String;
-        final receiver = row['receiver_user_id'] as String;
+      final status = TradeStatus.fromDb(trade['status'] as String);
+      final others = [for (final p in people) if (p.userId != me) p.userId];
 
-        exchanges.add(_Exchange(
-          title: item['title'] as String,
-          url: await _coverUrl(item),
-          giverId: giver,
-          receiverId: receiver,
-          fromName: names[giver] ?? 'Unknown',
-          toName: names[receiver] ?? 'Unknown',
-        ));
+      // 5. Locations, and contact numbers while the trade is still open.
+      final profiles = await _details.fetchProfiles(others);
+
+      final contacts = <String, _Contact>{};
+      if (status.isActive) {
+        final loaded = await Future.wait<_Contact>([
+          for (final id in others) _loadContact(id),
+        ]);
+        for (var i = 0; i < others.length; i++) {
+          contacts[others[i]] = loaded[i];
+        }
       }
 
       if (!mounted) return;
       setState(() {
         _data = _TradeData(
-          status: TradeStatus.fromDb(trade['status'] as String),
+          status: status,
           isCycle: trade['trade_type'] == 'cycle',
           verifyBy: _parseOrNull(trade['verify_by']),
           cancelReason: trade['cancel_reason'] as String?,
@@ -110,6 +108,8 @@ class _TradeScreenState extends State<TradeScreen> {
           iVerified: mine?['received_verified_at'] != null,
           people: people,
           exchanges: exchanges,
+          profiles: profiles,
+          contacts: contacts,
         );
       });
     } catch (e) {
@@ -121,20 +121,17 @@ class _TradeScreenState extends State<TradeScreen> {
     }
   }
 
-  /// Signed URL for the item's first photo, or null if it has none.
-  Future<String?> _coverUrl(Map<String, dynamic> item) async {
-    final images = [
-      for (final raw in (item['item_images'] as List<dynamic>? ?? const []))
-        raw as Map<String, dynamic>,
-    ]..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
-
-    if (images.isEmpty) return null;
+  /// One person's contact. A failure is kept per person, so the others still show.
+  Future<_Contact> _loadContact(String userId) async {
     try {
-      return await _client.storage
-          .from('item-images')
-          .createSignedUrl(images.first['storage_key'] as String, 60 * 60);
-    } catch (_) {
-      return null;
+      final number = await _cycles.fetchContact(
+        tradeId: widget.tradeId,
+        userId: userId,
+      );
+      return _Contact(number: number);
+    } catch (e) {
+      debugPrint('Trade contact failed: $e');
+      return const _Contact(failed: true);
     }
   }
 
@@ -149,8 +146,8 @@ class _TradeScreenState extends State<TradeScreen> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Accept this trade?',
-      message: 'The trade starts once everyone accepts. Then the posts '
-          'close, and you meet to check and verify the items.',
+      message: 'The trade starts once everyone accepts. Then the posts close, '
+          'and you meet to check and verify the items.',
       confirmLabel: 'Accept',
       cancelLabel: 'Not yet',
     );
@@ -193,7 +190,10 @@ class _TradeScreenState extends State<TradeScreen> {
     try {
       await _trades.cancelTrade(tradeId: widget.tradeId, reason: reason);
       if (!mounted) return;
-      showAppMessage(context, proposal ? 'Trade declined.' : 'Trade cancelled.');
+      showAppMessage(
+        context,
+        proposal ? 'Trade declined.' : 'Trade cancelled.',
+      );
       await _load();
     } on TradeActionException catch (e) {
       if (mounted) showAppMessage(context, e.message);
@@ -212,13 +212,27 @@ class _TradeScreenState extends State<TradeScreen> {
       MaterialPageRoute(
         builder: (_) => VerifyItemScreen(
           tradeId: widget.tradeId,
-          itemTitles: [for (final e in incoming) e.title],
-          itemPhotoUrl: incoming.first.url,
-          fromName: incoming.first.fromName,
+          itemTitles: [for (final e in incoming) e.item.title],
+          itemPhotoUrl: incoming.first.item.coverUrl,
+          fromName: data.nameOf(data.giverId),
         ),
       ),
     );
     if (changed == true) _load();
+  }
+
+  /// Opens one item's full page. Previous and Next move through the lane.
+  void _openItems(List<TradeExchange> lane, int index, String subtitle) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OfferItemDetailScreen(
+          items: [for (final e in lane) e.item],
+          initialIndex: index,
+          subtitle: subtitle,
+        ),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -254,34 +268,33 @@ class _TradeScreenState extends State<TradeScreen> {
           _buildHeader(data),
           const SizedBox(height: AppSpacing.lg),
           _buildStateBanner(data),
-          const SizedBox(height: AppSpacing.lg),
-          _PeopleCard(data: data),
           if (data.showCode) ...[
             const SizedBox(height: AppSpacing.lg),
-            _buildCodeCard(data.code),
+            _CodeCard(code: data.code),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          _buildExchange(data),
+          if (data.isCycle) ...[
+            const SizedBox(height: AppSpacing.lg),
+            _ChainCard(data: data),
           ],
           const SizedBox(height: AppSpacing.xl),
-          Text('Items in this trade', style: context.texts.titleMedium),
-          const SizedBox(height: AppSpacing.md),
-          for (final exchange in data.exchanges) ...[
-            _buildExchangeCard(exchange, data),
-            const SizedBox(height: AppSpacing.md),
+          for (final id in data.partnerIds) ...[
+            _personCard(data, id, _partnerRole(data, id)),
+            const SizedBox(height: AppSpacing.lg),
           ],
-          if (data.isOpen && data.contactPeople.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xl),
-            const SectionLabel('Contacts'),
-            const SizedBox(height: AppSpacing.md),
-            for (final person in data.contactPeople) ...[
-              _ContactTile(
-                tradeId: widget.tradeId,
-                person: person,
-                cycles: _cycles,
-              ),
-              const SizedBox(height: AppSpacing.md),
-            ],
+          if (data.othersInChain.isNotEmpty) ...[
+            _OthersSection(
+              title: 'Others in this chain (${data.othersInChain.length})',
+              children: [
+                for (final id in data.othersInChain)
+                  _personCard(data, id, 'In this chain'),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
           ],
           if (data.isPending) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.sm),
             Center(
               child: TextButton(
                 onPressed: _busy ? null : () => _cancel(proposal: false),
@@ -297,8 +310,7 @@ class _TradeScreenState extends State<TradeScreen> {
     );
   }
 
-  /// The bottom action for the current stage. Null when there is nothing
-  /// to do (the trade is closed, or I have verified already).
+  /// The bottom action for the current stage. Null when there is nothing to do.
   Widget? _buildBar(_TradeData data) {
     final colors = context.colors;
 
@@ -308,9 +320,7 @@ class _TradeScreenState extends State<TradeScreen> {
         child: Text(data.iAccepted ? 'Withdraw' : 'Decline'),
       );
 
-      if (data.iAccepted) {
-        return _BottomBar(child: secondary);
-      }
+      if (data.iAccepted) return _BottomBar(child: secondary);
 
       return _BottomBar(
         child: Row(
@@ -396,15 +406,20 @@ class _TradeScreenState extends State<TradeScreen> {
             'The items are back in inventory.',
       );
     }
+
     if (data.isProposed) {
-      return data.iAccepted
-          ? const InfoBanner(
-        icon: Icons.hourglass_bottom_rounded,
-        message: 'You accepted. Waiting for the others to accept.',
-      )
-          : const InfoBanner(
+      if (data.iAccepted) {
+        final waiting = data.people.where((p) => !p.accepted).length;
+        return InfoBanner(
+          icon: Icons.hourglass_bottom_rounded,
+          message: 'You accepted. Waiting for $waiting '
+              '${waiting == 1 ? 'person' : 'people'} to accept.',
+        );
+      }
+      return const InfoBanner(
         icon: Icons.rule_rounded,
-        message: 'Review the trade. It starts only after everyone accepts.',
+        message: 'Check the items and contact the people below. The trade '
+            'starts only after everyone accepts.',
         highlighted: true,
       );
     }
@@ -412,26 +427,127 @@ class _TradeScreenState extends State<TradeScreen> {
     // Pending.
     final due = data.verifyBy;
     final dueText = due == null ? '' : 'Verify by ${shortDate(due)}. ';
+
     if (data.iVerified) {
+      final waiting = data.people.where((p) => !p.verified).length;
       return InfoBanner(
         icon: Icons.hourglass_bottom_rounded,
-        message: '${dueText}You verified your items. '
-            'Waiting for the others to verify.',
+        message: '${dueText}You verified your items. Waiting for $waiting '
+            '${waiting == 1 ? 'person' : 'people'} to verify.',
       );
     }
     return InfoBanner(
       icon: Icons.qr_code_2_rounded,
-      message: '${dueText}Meet up, check the items, then verify with the code '
-          'of the person giving you items.',
+      message: '${dueText}Meet up, check the items, then enter the code of the '
+          'person giving you items.',
       highlighted: true,
     );
   }
 
-  /// My six-character code, one box per character. Shown only while pending,
-  /// because that is when the person receiving my items needs it.
-  Widget _buildCodeCard(String code) {
-    final chars = code.isEmpty ? List.filled(6, '-') : code.split('');
+  /// The two sides of my exchange, in the same layout as the offer screen.
+  Widget _buildExchange(_TradeData data) {
+    final outgoing = data.outgoing;
+    final incoming = data.incoming;
+    final receiverName = data.nameOf(data.receiverId);
+    final giverName = data.nameOf(data.giverId);
 
+    return OfferExchangeCard(
+      topHeading: data.receiverId == null
+          ? 'You give'
+          : 'You give to $receiverName',
+      topIcon: Icons.north_east_rounded,
+      topItems: [
+        for (var i = 0; i < outgoing.length; i++)
+          _exchangeItem(
+            data,
+            outgoing,
+            i,
+            'Your item, going to $receiverName',
+          ),
+      ],
+      topEmptyText: 'No items to give in this trade.',
+      bottomHeading: data.giverId == null
+          ? 'You get'
+          : 'You get from $giverName',
+      bottomIcon: Icons.south_west_rounded,
+      bottomItems: [
+        for (var i = 0; i < incoming.length; i++)
+          _exchangeItem(
+            data,
+            incoming,
+            i,
+            'Coming to you from $giverName',
+          ),
+      ],
+      bottomEmptyText: 'No items to receive in this trade.',
+      loading: false,
+      failed: false,
+      onRetry: _load,
+    );
+  }
+
+  /// One item in an exchange lane: photo, title, condition, state and facts.
+  ExchangeItem _exchangeItem(
+      _TradeData data,
+      List<TradeExchange> lane,
+      int index,
+      String subtitle,
+      ) {
+    final exchange = lane[index];
+    final item = exchange.item;
+    final photos = item.photoCount;
+    final facts = [
+      data.stateOf(exchange).label,
+      if (item.manufactureYear != null) 'Made ${item.manufactureYear}',
+      if (photos > 0) '$photos ${photos == 1 ? 'photo' : 'photos'}',
+    ];
+
+    return ExchangeItem(
+      title: item.title,
+      url: item.coverUrl,
+      condition: item.condition.label,
+      detail: facts.join(' · '),
+      onTap: () => _openItems(lane, index, subtitle),
+    );
+  }
+
+  String _partnerRole(_TradeData data, String id) {
+    if (!data.isCycle) return 'Trading with';
+    return id == data.receiverId ? 'You give to' : 'You get from';
+  }
+
+  /// A full person card with contact, in the same style as the offer screen.
+  Widget _personCard(_TradeData data, String userId, String roleLabel) {
+    final contact = data.contacts[userId];
+
+    return OfferPersonCard(
+      roleLabel: roleLabel,
+      name: data.nameOf(userId),
+      person: data.personOf(userId),
+      whatsappNumber: contact?.number,
+      detailsLoading: false,
+      detailsFailed: contact?.failed ?? false,
+      onRetry: _load,
+      unavailableMessage: data.isOpen
+          ? 'Contact is not available right now.'
+          : 'Contact details were available while the trade was open.',
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Widgets
+// -----------------------------------------------------------------------------
+
+/// My six-character code, one box per character. Shown while pending, because
+/// the person receiving my items needs it at the meeting.
+class _CodeCard extends StatelessWidget {
+  const _CodeCard({required this.code});
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -441,13 +557,14 @@ class _TradeScreenState extends State<TradeScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              for (final ch in chars) CodeBox(char: ch, width: 40, height: 50),
+              for (final ch in code.split(''))
+                CodeBox(char: ch, width: 40, height: 50),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            'Show this code when you meet. The person receiving your items '
-                'enters it.',
+            'Show this code to the person receiving your items. They enter it '
+                'when they verify.',
             textAlign: TextAlign.center,
             style: context.texts.bodySmall,
           ),
@@ -455,188 +572,169 @@ class _TradeScreenState extends State<TradeScreen> {
       ),
     );
   }
-
-  /// One item in the trade, with who gives it to whom and its state.
-  Widget _buildExchangeCard(_Exchange exchange, _TradeData data) {
-    final texts = context.texts;
-    final state = data.stateOf(exchange);
-
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 52,
-            height: 52,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: ItemPhoto(url: exchange.url, iconSize: 22),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  exchange.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: texts.titleSmall,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${exchange.fromName} to ${exchange.toName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: texts.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          StatusChip(label: state.label, tone: state.tone),
-        ],
-      ),
-    );
-  }
 }
 
-// -----------------------------------------------------------------------------
-// Widgets
-// -----------------------------------------------------------------------------
-
-/// Everyone in the trade, with their progress for the current stage.
-class _PeopleCard extends StatelessWidget {
-  const _PeopleCard({required this.data});
+/// The ring in order, starting with me. Each row shows what that person gives
+/// and their progress for the current stage.
+class _ChainCard extends StatelessWidget {
+  const _ChainCard({required this.data});
 
   final _TradeData data;
 
   @override
   Widget build(BuildContext context) {
-    final texts = context.texts;
-    final people = data.people;
+    final order = data.chainOrder;
 
     return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionLabel(data.isCycle ? 'The chain' : 'People'),
+          SectionLabel('The chain · ${order.length} people'),
           const SizedBox(height: AppSpacing.md),
-          for (final person in people) ...[
-            Row(
-              children: [
-                AppAvatar(
-                  name: person.name,
-                  url: person.avatarUrl,
-                  radius: 18,
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    person.isMe ? '${person.name} (you)' : person.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: texts.titleSmall,
+          for (var i = 0; i < order.length; i++) ...[
+            _ChainRow(data: data, userId: order[i]),
+            if (i < order.length - 1)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Center(
+                  child: Icon(
+                    Icons.arrow_downward_rounded,
+                    size: 18,
+                    color: context.colors.primary,
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                _stateChip(person),
-              ],
-            ),
-            if (person != people.last) const SizedBox(height: AppSpacing.md),
+              ),
           ],
         ],
       ),
     );
   }
-
-  Widget _stateChip(TradeParticipant person) {
-    if (data.isProposed) {
-      return person.accepted
-          ? const StatusChip(label: 'Accepted', tone: ChipTone.success)
-          : const StatusChip(label: 'Waiting', tone: ChipTone.accent);
-    }
-    if (data.isPending) {
-      return person.verified
-          ? const StatusChip(label: 'Verified', tone: ChipTone.success)
-          : const StatusChip(label: 'Waiting', tone: ChipTone.accent);
-    }
-    if (data.status == TradeStatus.completed) {
-      return const StatusChip(label: 'Done', tone: ChipTone.success);
-    }
-    return const SizedBox.shrink();
-  }
 }
 
-/// One person's WhatsApp contact, loaded when the screen shows it. Only
-/// people who give or receive items with me are shown.
-class _ContactTile extends StatefulWidget {
-  const _ContactTile({
-    required this.tradeId,
-    required this.person,
-    required this.cycles,
-  });
+class _ChainRow extends StatelessWidget {
+  const _ChainRow({required this.data, required this.userId});
 
-  final String tradeId;
-  final TradeParticipant person;
-  final CycleService cycles;
-
-  @override
-  State<_ContactTile> createState() => _ContactTileState();
-}
-
-class _ContactTileState extends State<_ContactTile> {
-  late final Future<String?> _number = widget.cycles.fetchContact(
-    tradeId: widget.tradeId,
-    userId: widget.person.userId,
-  );
-
-  String _errorText(Object? error) =>
-      error is CycleException ? error.message : 'Could not load contact.';
+  final _TradeData data;
+  final String userId;
 
   @override
   Widget build(BuildContext context) {
-    final name = widget.person.name;
+    final texts = context.texts;
+    final isMe = userId == data.myId;
+    final person = data.participant(userId);
+    final gives = [for (final e in data.exchanges) if (e.giverId == userId) e];
+    final count = gives.length;
+    final receiver = gives.isEmpty ? null : data.nameOf(gives.first.receiverId);
+    final name = data.nameOf(userId);
 
-    return AppCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(name, style: context.texts.titleSmall),
-          const SizedBox(height: AppSpacing.sm),
-          FutureBuilder<String?>(
-            future: _number,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const InfoBanner(
-                  icon: Icons.hourglass_top_rounded,
-                  message: 'Loading contact...',
-                );
-              }
-              if (snapshot.hasError) {
-                return InfoBanner(
-                  icon: Icons.cloud_off_rounded,
-                  message: _errorText(snapshot.error),
-                );
-              }
-              final number = snapshot.data;
-              if (number == null) {
-                return const InfoBanner(
-                  icon: Icons.lock_outline_rounded,
-                  message: 'Contact is not available right now.',
-                );
-              }
-              return ContactSection(
-                number: number,
-                whatsappMessage:
-                'Hi $name, I am contacting you about our OmniSwap trade.',
-              );
-            },
+    return Row(
+      children: [
+        AppAvatar(
+          name: name,
+          url: person?.avatarUrl,
+          radius: 18,
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                isMe ? '$name (you)' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: texts.titleSmall,
+              ),
+              if (receiver != null)
+                Text(
+                  '${isMe ? 'You give' : 'Gives'} $count '
+                      '${count == 1 ? 'item' : 'items'} to $receiver',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: texts.bodySmall,
+                ),
+            ],
           ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        _progressChip(data, person),
+      ],
+    );
+  }
+}
+
+/// Progress for one person at the current stage.
+Widget _progressChip(_TradeData data, TradeParticipant? person) {
+  if (person == null) return const SizedBox.shrink();
+
+  if (data.isProposed) {
+    return person.accepted
+        ? const StatusChip(label: 'Accepted', tone: ChipTone.success)
+        : const StatusChip(label: 'Waiting', tone: ChipTone.accent);
+  }
+  if (data.isPending) {
+    return person.verified
+        ? const StatusChip(label: 'Verified', tone: ChipTone.success)
+        : const StatusChip(label: 'Waiting', tone: ChipTone.accent);
+  }
+  if (data.status == TradeStatus.completed) {
+    return const StatusChip(label: 'Done', tone: ChipTone.success);
+  }
+  return const SizedBox.shrink();
+}
+
+/// A collapsible section, used for the people who are not my direct partners.
+class _OthersSection extends StatefulWidget {
+  const _OthersSection({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  State<_OthersSection> createState() => _OthersSectionState();
+}
+
+class _OthersSectionState extends State<_OthersSection> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
+          onTap: () => setState(() => _open = !_open),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(widget.title, style: context.texts.titleSmall),
+              ),
+              AnimatedRotation(
+                turns: _open ? 0.5 : 0.0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(
+                  Icons.expand_more_rounded,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_open) ...[
+          const SizedBox(height: AppSpacing.lg),
+          for (final child in widget.children) ...[
+            child,
+            const SizedBox(height: AppSpacing.lg),
+          ],
         ],
-      ),
+      ],
     );
   }
 }
@@ -674,21 +772,28 @@ class _BottomBar extends StatelessWidget {
 // Data holders
 // -----------------------------------------------------------------------------
 
-/// Where an item stands in the trade, as shown on its row.
-enum _ExchangeState {
-  proposed('Proposed', ChipTone.neutral),
-  waiting('Waiting', ChipTone.accent),
-  received('Received', ChipTone.success),
-  done('Done', ChipTone.success),
-  closed('Not traded', ChipTone.neutral);
+/// Contact result for one person. [failed] is true when the lookup errored.
+class _Contact {
+  const _Contact({this.number, this.failed = false});
 
-  const _ExchangeState(this.label, this.tone);
-
-  final String label;
-  final ChipTone tone;
+  final String? number;
+  final bool failed;
 }
 
-/// Everything the screen shows, loaded once.
+/// Where an item stands in the trade, shown on its row.
+enum _ExchangeState {
+  proposed('Proposed'),
+  waiting('Waiting'),
+  received('Received'),
+  done('Done'),
+  closed('Not traded');
+
+  const _ExchangeState(this.label);
+
+  final String label;
+}
+
+/// Everything the screen shows, loaded together.
 class _TradeData {
   const _TradeData({
     required this.status,
@@ -701,6 +806,8 @@ class _TradeData {
     required this.iVerified,
     required this.people,
     required this.exchanges,
+    required this.profiles,
+    required this.contacts,
   });
 
   final TradeStatus status;
@@ -719,67 +826,106 @@ class _TradeData {
   final bool iVerified;
 
   final List<TradeParticipant> people;
-  final List<_Exchange> exchanges;
+  final List<TradeExchange> exchanges;
+
+  /// Public profile (location, rating) of each other person, by user id.
+  final Map<String, OfferPerson> profiles;
+
+  /// Contact result of each other person, by user id.
+  final Map<String, _Contact> contacts;
 
   bool get isProposed => status == TradeStatus.proposed;
   bool get isPending => status == TradeStatus.pending;
 
-  /// Still open: a proposal or a pending trade.
+  /// Still open: a proposal or a pending trade. Contacts are shared only then.
   bool get isOpen => status.isActive;
 
   /// My code matters only while the trade is pending.
   bool get showCode => isPending && code.isNotEmpty;
 
-  /// Items I receive.
-  List<_Exchange> get incoming =>
+  /// Items I hand over, and the items I receive. In a cycle each person has
+  /// exactly one receiver and one giver, so each lane has one other person.
+  List<TradeExchange> get outgoing =>
+      [for (final e in exchanges) if (e.giverId == myId) e];
+
+  List<TradeExchange> get incoming =>
       [for (final e in exchanges) if (e.receiverId == myId) e];
+
+  String? get receiverId => outgoing.isEmpty ? null : outgoing.first.receiverId;
+  String? get giverId => incoming.isEmpty ? null : incoming.first.giverId;
+
+  /// The people I exchange with directly, without duplicates. In a direct
+  /// trade this is one person, because the giver and the receiver are the same.
+  List<String> get partnerIds {
+    final ids = <String>[];
+    for (final id in [receiverId, giverId]) {
+      if (id != null && !ids.contains(id)) ids.add(id);
+    }
+    return ids;
+  }
+
+  /// Everyone else in the chain, who I do not exchange with directly.
+  List<String> get othersInChain {
+    final partners = partnerIds.toSet();
+    return [
+      for (final p in people)
+        if (p.userId != myId && !partners.contains(p.userId)) p.userId,
+    ];
+  }
 
   /// I can verify while pending, if I still have items to receive.
   bool get canVerify => isPending && !iVerified && incoming.isNotEmpty;
 
-  /// The people I give to or receive from, excluding me. In a direct trade
-  /// that is one person. In a cycle it is the two neighbours in the ring.
-  List<TradeParticipant> get contactPeople {
-    final ids = <String>{};
-    for (final e in exchanges) {
-      ids
-        ..add(e.giverId)
-        ..add(e.receiverId);
+  TradeParticipant? participant(String? id) {
+    if (id == null) return null;
+    for (final p in people) {
+      if (p.userId == id) return p;
     }
-    ids.remove(myId);
-    return [for (final p in people) if (ids.contains(p.userId)) p];
+    return null;
   }
 
-  _ExchangeState stateOf(_Exchange exchange) {
+  String nameOf(String? id) => participant(id)?.name ?? 'Trader';
+
+  OfferPerson personOf(String id) {
+    final profile = profiles[id];
+    if (profile != null) return profile;
+    final p = participant(id);
+    return OfferPerson(
+      name: p?.name ?? 'Trader',
+      avatarUrl: p?.avatarUrl,
+      rating: p?.rating,
+      area: '',
+      city: '',
+    );
+  }
+
+  /// The ring starting with me, following who gives to whom.
+  List<String> get chainOrder {
+    final next = {for (final e in exchanges) e.giverId: e.receiverId};
+    final order = [myId];
+    var current = next[myId];
+    while (current != null && !order.contains(current)) {
+      order.add(current);
+      current = next[current];
+    }
+    return order;
+  }
+
+  _ExchangeState stateOf(TradeExchange exchange) {
     if (status == TradeStatus.completed) return _ExchangeState.done;
     if (status == TradeStatus.cancelled || status == TradeStatus.expired) {
       return _ExchangeState.closed;
     }
     if (isProposed) return _ExchangeState.proposed;
-    if (exchange.receiverId == myId && iVerified) {
-      return _ExchangeState.received;
+
+    // Pending. For an item I receive, my own check decides. For an item I
+    // give, the receiver's check decides.
+    if (exchange.receiverId == myId) {
+      return iVerified ? _ExchangeState.received : _ExchangeState.waiting;
     }
-    return _ExchangeState.waiting;
+    final receiverVerified = participant(exchange.receiverId)?.verified ?? false;
+    return receiverVerified ? _ExchangeState.received : _ExchangeState.waiting;
   }
-}
-
-/// One item moving from one person to another.
-class _Exchange {
-  const _Exchange({
-    required this.title,
-    required this.url,
-    required this.giverId,
-    required this.receiverId,
-    required this.fromName,
-    required this.toName,
-  });
-
-  final String title;
-  final String? url;
-  final String giverId;
-  final String receiverId;
-  final String fromName;
-  final String toName;
 }
 
 DateTime? _parseOrNull(Object? value) =>

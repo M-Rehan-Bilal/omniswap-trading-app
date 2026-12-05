@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../models/inventory_item.dart';
 import '../models/post_listing.dart';
 import '../models/trade_match.dart';
+import '../services/item_service.dart';
 import '../services/profile_service.dart';
 import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
@@ -25,14 +27,18 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TradeService _service = TradeService();
+  final ItemService _items = ItemService();
   final ProfileService _profileService = ProfileService();
   final TextEditingController _wantController = TextEditingController();
 
   // Listings
   List<PostListing> _myPosts = [];
 
-  /// Matches for each of my posts, keyed by the post's cover item id.
-  Map<String, List<TradeMatch>> _matchesByItemId = {};
+  /// Every available item I own, posted or not. Feeds the "I have" dropdown.
+  List<InventoryItem> _inventory = [];
+
+  /// Matches for each of my active posts, keyed by post id.
+  Map<String, List<TradeMatch>> _matchesByPostId = {};
   bool _loadingListings = true;
 
   /// Signed photo URLs, keyed by storage path.
@@ -79,22 +85,22 @@ class _HomeScreenState extends State<HomeScreen> {
   // Derived data
   // ---------------------------------------------------------------------------
 
-  /// Unique inventory items (one item can be posted in several places).
-  List<PostListing> get _myItems {
-    final seen = <String>{};
-    return _myPosts.where((p) => seen.add(p.itemId)).toList();
-  }
-
-  PostListing? get _selectedItem {
-    for (final item in _myItems) {
-      if (item.itemId == _selectedItemId) return item;
+  InventoryItem? _itemById(String id) {
+    for (final item in _inventory) {
+      if (item.id == id) return item;
     }
     return null;
   }
 
+  /// The item picked in the "I have" dropdown.
+  InventoryItem? get _selectedItem {
+    final id = _selectedItemId;
+    return id == null ? null : _itemById(id);
+  }
+
   /// Every unique match (direct or cyclic) for any of my posts.
   List<TradeMatch> get _matchPosts => mergeTradeMatches([
-    for (final list in _matchesByItemId.values) ...list,
+    for (final list in _matchesByPostId.values) ...list,
   ]);
 
   String? _urlFor(PostListing post) {
@@ -116,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final mine = await _service.fetchMyActivePosts();
       final others = await _service.fetchOtherActivePosts();
+      final inventory = await _items.fetchMyInventory();
 
       final finder = TradeCycleFinder(
         posts: [...mine, ...others],
@@ -123,14 +130,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
       final matches = <String, List<TradeMatch>>{
-        for (final post in mine) post.itemId: finder.matchesFor(post),
+        for (final post in mine) post.postId: finder.matchesFor(post),
       };
 
       if (!mounted) return;
       setState(() {
         _myPosts = mine;
-        _matchesByItemId = matches;
-        // Clear the selection if the selected item is no longer listed.
+        _matchesByPostId = matches;
+        _inventory = inventory;
+        // Clear the selection if the item is no longer available.
         if (_selectedItem == null) _selectedItemId = null;
       });
 
@@ -169,6 +177,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _showMessage('Choose an item you have.');
       return;
     }
+    final postId = item.postId;
+    if (postId == null) {
+      _showMessage('Post "${item.title}" first. Only posted items can be traded.');
+      return;
+    }
     final wantKey = normalizeModelKey(want);
     if (want.isEmpty || wantKey.isEmpty) {
       _showMessage('Type the item you want.');
@@ -181,21 +194,31 @@ class _HomeScreenState extends State<HomeScreen> {
       // Fresh data, so the search never uses an old snapshot.
       final mine = await _service.fetchMyActivePosts();
       final others = await _service.fetchOtherActivePosts();
-      final start = mine.firstWhere(
-            (p) => p.postId == item.postId,
-        orElse: () => item,
-      );
+
+      PostListing? start;
+      for (final post in mine) {
+        if (post.postId == postId) {
+          start = post;
+          break;
+        }
+      }
+      final startPost = start;
+      if (startPost == null) {
+        _showMessage('This item is no longer in an active post. '
+            'Post it again to trade.');
+        return;
+      }
 
       final finder = TradeCycleFinder(
         posts: [...mine, ...others],
         userId: _service.currentUserId,
       );
-      final results = finder.searchFor(start, wantKey);
+      final results = finder.searchFor(startPost, wantKey);
 
       if (!mounted) return;
       setState(() {
         _results = results;
-        _resultsTitle = 'Trades for ${item.displayTitle} → $want';
+        _resultsTitle = 'Trades for ${startPost.displayTitle} → $want';
         _hasSearched = true;
       });
       await _signCovers(results.map((m) => m.post));
@@ -206,27 +229,42 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Picks an item from the dropdown. Unposted items cannot be traded yet,
+  /// so they are not selected.
+  void _onItemPicked(String? value) {
+    if (value == null) return;
+    final item = _itemById(value);
+    if (item == null) return;
+
+    if (!item.isPosted) {
+      _showMessage('Post "${item.title}" first. Only posted items can be traded.');
+      return;
+    }
+    setState(() => _selectedItemId = value);
+  }
+
   void _swapFields() {
     final currentItem = _selectedItem;
-    final typedWant = normalizeModelKey(_wantController.text);
+    final typedKey = normalizeModelKey(_wantController.text);
 
-    String? newSelectedId;
-    for (final item in _myItems) {
-      if (item.itemKeys.contains(typedWant)) {
-        newSelectedId = item.itemId;
-        break;
+    InventoryItem? match;
+    if (typedKey.isNotEmpty) {
+      for (final item in _inventory) {
+        if (normalizeModelKey(item.title) == typedKey) {
+          match = item;
+          break;
+        }
+      }
+      if (match == null) {
+        _showMessage(
+          'That item is not in your inventory, so "I have" was cleared.',
+        );
       }
     }
 
-    if (newSelectedId == null && typedWant.isNotEmpty) {
-      _showMessage(
-        'That item is not one of your posted items, so "I have" was cleared.',
-      );
-    }
-
     setState(() {
-      _selectedItemId = newSelectedId;
-      _wantController.text = currentItem?.modelName ?? '';
+      _selectedItemId = match?.id;
+      _wantController.text = currentItem?.title ?? '';
       _results = [];
       _hasSearched = false;
     });
@@ -239,7 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute(
         builder: (_) => PostDetailsScreen(postId: post.postId),
       ),
-    );
+    ).then((_) => _loadListings());
   }
 
   /// Opens a match. A cycle opens the Trade Chain screen, where it can be
@@ -253,9 +291,10 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_) => TradeChainScreen(
             ring: ring,
             fromSearch: match.fromSearch,
+            wantKey: match.wantKey,
           ),
         ),
-      );
+      ).then((_) => _loadListings());
       return;
     }
     _openPost(match.post);
@@ -272,21 +311,25 @@ class _HomeScreenState extends State<HomeScreen> {
           onMatchTap: _openMatch,
         ),
       ),
-    );
+    ).then((_) => _loadListings());
   }
 
+  /// Other tabs can change my items, so Home reloads when I come back.
   void _onTab(OmniTab tab) {
     switch (tab) {
       case OmniTab.home:
         break;
       case OmniTab.browse:
-        Navigator.pushNamed(context, '/browse');
+        Navigator.pushNamed(context, '/browse')
+            .then((_) => _loadListings());
         break;
       case OmniTab.inventory:
-        Navigator.pushNamed(context, '/inventory');
+        Navigator.pushNamed(context, '/inventory')
+            .then((_) => _loadListings());
         break;
       case OmniTab.trades:
-        Navigator.pushNamed(context, '/trades');
+        Navigator.pushNamed(context, '/trades')
+            .then((_) => _loadListings());
         break;
     }
   }
@@ -353,7 +396,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: AppSpacing.md),
               _CardRow(
                 matches: _matchPosts,
-                emptyText: _myItems.isEmpty
+                emptyText: _myPosts.isEmpty
                     ? 'Post an item to see who wants it.'
                     : 'No trades or cycles for your listings yet.',
                 loading: _loadingListings && _matchPosts.isEmpty,
@@ -389,7 +432,7 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildSwapCard() {
-    final items = _myItems;
+    final items = _inventory;
     final colors = context.colors;
 
     return AppCard(
@@ -404,28 +447,26 @@ class _HomeScreenState extends State<HomeScreen> {
           const SectionLabel('I have'),
           const SizedBox(height: AppSpacing.sm),
           DropdownButtonFormField<String>(
-            value: _selectedItem?.itemId,
+            value: _selectedItem?.id,
             isExpanded: true,
             decoration: InputDecoration(
               hintText: _loadingListings
                   ? 'Loading your items...'
                   : items.isEmpty
-                  ? 'Post an item first'
+                  ? 'Add an item first'
                   : 'Select an item',
             ),
             items: [
               for (final item in items)
                 DropdownMenuItem<String>(
-                  value: item.itemId,
+                  value: item.id,
                   child: Text(
-                    item.displayTitle,
+                    item.isPosted ? item.title : '${item.title}  (not posted)',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
-            onChanged: items.isEmpty
-                ? null
-                : (value) => setState(() => _selectedItemId = value),
+            onChanged: items.isEmpty ? null : _onItemPicked,
           ),
           const SizedBox(height: AppSpacing.md),
           const SectionLabel('I want'),

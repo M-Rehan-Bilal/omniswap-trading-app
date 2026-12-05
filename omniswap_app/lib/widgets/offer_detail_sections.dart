@@ -18,6 +18,7 @@ class OfferPersonCard extends StatelessWidget {
     required this.detailsLoading,
     required this.detailsFailed,
     required this.onRetry,
+    this.unavailableMessage,
   });
 
   /// Small heading, e.g. "POST OWNER" or "OFFERED BY".
@@ -35,6 +36,9 @@ class OfferPersonCard extends StatelessWidget {
   final bool detailsLoading;
   final bool detailsFailed;
   final VoidCallback onRetry;
+
+  /// Shown when no contact number is available. Null uses the offer wording.
+  final String? unavailableMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -132,10 +136,11 @@ class OfferPersonCard extends StatelessWidget {
 
     final number = whatsappNumber;
     if (number == null) {
-      return const InfoBanner(
+      return InfoBanner(
         icon: Icons.lock_outline_rounded,
-        message: 'Contact is shared while the offer is pending or its '
-            'trade is in progress.',
+        message: unavailableMessage ??
+            'Contact is shared while the offer is pending or its '
+                'trade is in progress.',
       );
     }
 

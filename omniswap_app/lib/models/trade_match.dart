@@ -7,6 +7,7 @@ class TradeMatch {
     this.cycleLength,
     this.ring,
     this.fromSearch = false,
+    this.wantKey,
   });
 
   final PostListing post;
@@ -24,6 +25,10 @@ class TradeMatch {
   /// item, so the leg that brings items into their own post is accepted by
   /// that choice, not by a wants check. Passed on to propose_cycle().
   final bool fromSearch;
+
+  /// The normalised key of the item searched for. Set only for Find Trade
+  /// cycles. propose_cycle() requires it when fromSearch is true.
+  final String? wantKey;
 
   bool get isCycle => cycleLength != null;
 }

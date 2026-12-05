@@ -34,9 +34,12 @@ class CycleService {
   /// [ring] must start with one of the signed-in user's own posts. The ring
   /// closes back to the first post automatically.
   /// [fromSearch] is true for Find Trade cycles (TradeMatch.fromSearch).
+  /// [wantedKey] is the normalised searched item. Required when fromSearch
+  /// is true, because propose_cycle checks that the last post holds it.
   Future<String> proposeCycle({
     required List<PostListing> ring,
     required bool fromSearch,
+    String? wantedKey,
   }) async {
     if (ring.length < kMinCycleLength || ring.length > kMaxCycleLength) {
       throw CycleException(
@@ -47,11 +50,17 @@ class CycleService {
     if (ring.first.ownerId != currentUserId) {
       throw const CycleException('A cycle must start with your own post.');
     }
+    if (fromSearch && (wantedKey == null || wantedKey.isEmpty)) {
+      throw const CycleException(
+        'Search for the item again, then propose this trade.',
+      );
+    }
 
     try {
       final tradeId = await _client.rpc('propose_cycle', params: {
         'p_post_ids': [for (final post in ring) post.postId],
         'p_search_closing': fromSearch,
+        'p_wanted_key': fromSearch ? wantedKey : null,
       });
       return tradeId as String;
     } on PostgrestException catch (e) {
