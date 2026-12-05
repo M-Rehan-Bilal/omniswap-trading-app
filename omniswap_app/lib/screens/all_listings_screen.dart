@@ -13,7 +13,7 @@ class AllListingsScreen extends StatelessWidget {
     required this.title,
     required this.matches,
     required this.urlFor,
-    required this.onPostTap,
+    required this.onMatchTap,
   });
 
   final String title;
@@ -22,7 +22,9 @@ class AllListingsScreen extends StatelessWidget {
   /// Looks up the signed URL for a post's cover photo.
   final String? Function(PostListing post) urlFor;
 
-  final ValueChanged<PostListing> onPostTap;
+  /// Called with the tapped match. A cycle match opens the Trade Chain
+  /// screen, and a direct match opens the post.
+  final ValueChanged<TradeMatch> onMatchTap;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +80,7 @@ class AllListingsScreen extends StatelessWidget {
                   post: post,
                   imageUrl: urlFor(post),
                   cycleLength: match.cycleLength,
-                  onTap: () => onPostTap(post),
+                  onTap: () => onMatchTap(match),
                 );
               },
             ),

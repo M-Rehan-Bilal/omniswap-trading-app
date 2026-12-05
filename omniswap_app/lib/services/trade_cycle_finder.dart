@@ -4,6 +4,7 @@ import '../models/trade_match.dart';
 
 /// Shortest cycle that is not a direct trade. Two posts that want each
 /// other are a direct trade, and direct matching already covers them.
+/// The database (propose_cycle) allows 3 to 5 posts.
 const int kMinCycleLength = 3;
 
 /// One cycle of posts that can trade in turn.
@@ -77,7 +78,11 @@ class TradeCycleFinder {
     final cycles = [
       for (final cycle in _search(start, (last) => _canReceive(start, last)))
         for (final post in cycle.posts.skip(1))
-          TradeMatch(post: post, cycleLength: cycle.length),
+          TradeMatch(
+            post: post,
+            cycleLength: cycle.length,
+            ring: cycle.posts,
+          ),
     ];
 
     return mergeTradeMatches([...direct, ...cycles]);
@@ -95,7 +100,8 @@ class TradeCycleFinder {
   /// Cycle: start -> X1 -> ... -> Y -> start, where Y holds a matching item.
   /// Every leg except the last (Y -> start) must be valid. The last leg is
   /// not checked, because the user is searching for that item and so accepts
-  /// it.
+  /// it. Those cycles are marked fromSearch, and propose_cycle skips the same
+  /// leg when p_search_closing is true.
   List<TradeMatch> searchFor(PostListing start, String wantKey) {
     if (wantKey.isEmpty) return const [];
 
@@ -109,7 +115,12 @@ class TradeCycleFinder {
 
     final cycles = [
       for (final cycle in _search(start, (last) => _holds(last, wantKey)))
-        TradeMatch(post: cycle.posts.last, cycleLength: cycle.length),
+        TradeMatch(
+          post: cycle.posts.last,
+          cycleLength: cycle.length,
+          ring: cycle.posts,
+          fromSearch: true,
+        ),
     ];
 
     return mergeTradeMatches([...direct, ...cycles]);

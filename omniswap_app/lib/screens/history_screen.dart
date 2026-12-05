@@ -238,7 +238,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
         return _HistoryCard(
           leading: ItemPhoto(url: cover, iconSize: 22),
-          title: 'With ${trade.counterpartName}',
+          title: trade.headline,
           badge: TradeStatusChip(trade.status),
           details: [
             'Trade #${trade.shortId} · ${trade.dateLine}',
