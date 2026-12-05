@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../config/app_limits.dart';
 import '../models/inventory_item.dart';
@@ -41,8 +40,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
-  late final TextEditingController _yearController;
   late ItemCondition _condition;
+  late int _manufactureYear;
   late List<_PhotoDraft> _photos;
 
   int _photoIndex = 0;
@@ -57,7 +56,6 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     super.initState();
     _titleController = TextEditingController();
     _descriptionController = TextEditingController();
-    _yearController = TextEditingController();
     _fillFromItem();
   }
 
@@ -65,7 +63,6 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _yearController.dispose();
     super.dispose();
   }
 
@@ -73,8 +70,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     final item = widget.item;
     _titleController.text = item.title;
     _descriptionController.text = item.description;
-    _yearController.text = item.manufactureYear?.toString() ?? '';
     _condition = item.condition;
+    _manufactureYear = item.manufactureYear ?? kYearNotSet;
     _photos = [
       for (final path in item.photoPaths)
         _PhotoDraft.existing(path: path, url: item.urlByPath[path]),
@@ -123,7 +120,6 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     }
 
     final title = _titleController.text.trim();
-    final yearText = _yearController.text.trim();
 
     if (_photos.isEmpty) {
       _showMessage('Keep at least one photo.');
@@ -134,14 +130,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       return;
     }
 
-    int? year;
-    if (yearText.isNotEmpty) {
-      year = int.tryParse(yearText);
-      if (year == null || year < 1900 || year > 2100) {
-        _showMessage('Enter a manufacture year between 1900 and 2100.');
-        return;
-      }
-    }
+    final year = _manufactureYear == kYearNotSet ? null : _manufactureYear;
 
     final keptPaths = [
       for (final photo in _photos)
@@ -253,15 +242,11 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              TextField(
-                controller: _yearController,
-                enabled: canEdit,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(4),
-                ],
-                decoration: const InputDecoration(hintText: 'e.g. 2021'),
+              ManufactureYearDropdown(
+                value: _manufactureYear,
+                onChanged: canEdit
+                    ? (year) => setState(() => _manufactureYear = year)
+                    : null,
               ),
               if (_editing) ...[
                 const SizedBox(height: AppSpacing.xxl),
@@ -306,17 +291,15 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     );
   }
 
-  /// Edit mode: a strip with a remove button on each photo and an add tile.
+  /// Edit mode: every photo in a grid, with a remove button on each and an
+  /// add tile at the end while there is room.
   Widget _buildPhotoEditor(bool canEdit) {
-    final canAdd = canEdit && _photos.length < kMaxPhotosPerItem;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const FieldLabel('Photos'),
+            const Expanded(child: FieldLabel('Photos')),
             Text(
               '${_photos.length}/$kMaxPhotosPerItem',
               style: context.texts.bodySmall,
@@ -324,31 +307,17 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
-        SizedBox(
-          height: 86,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(top: 6, right: 6),
-            itemCount: _photos.length + (canAdd ? 1 : 0),
-            separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-            itemBuilder: (context, index) {
-              if (index == _photos.length) {
-                return AddPhotoTile(onTap: _addPhoto);
-              }
-              final draft = _photos[index];
-              return RemovablePhotoTile(
-                onRemove: canEdit ? () => _removePhoto(index) : null,
-                child: draft.isNew
-                    ? Image.memory(draft.bytes!, fit: BoxFit.cover)
-                    : ItemPhoto(url: draft.url, iconSize: 20),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          'The first photo is the cover.',
-          style: context.texts.bodySmall,
+        PhotoGrid(
+          photoCount: _photos.length,
+          maxPhotos: kMaxPhotosPerItem,
+          onAdd: canEdit ? _addPhoto : null,
+          onRemove: canEdit ? _removePhoto : null,
+          photoBuilder: (_, index) {
+            final draft = _photos[index];
+            return draft.isNew
+                ? Image.memory(draft.bytes!, fit: BoxFit.cover)
+                : ItemPhoto(url: draft.url, iconSize: 20);
+          },
         ),
       ],
     );
