@@ -3,20 +3,26 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/offer_details.dart';
 import '../models/trade_participant.dart';
+import '../models/trade_rating.dart';
 import '../models/trade_summary.dart';
 import '../services/cycle_service.dart';
+import '../services/rating_service.dart';
 import '../services/trade_action_service.dart';
 import '../services/trade_details_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/offer_detail_sections.dart';
+import '../widgets/rating/rating_widgets.dart';
 import 'offer_item_detail_screen.dart';
+import 'rate_trade_screen.dart';
 import 'verify_item_screen.dart';
 
 /// The trade page for a direct trade or a cycle. It follows the stage:
 ///   proposed: check the items and people, then accept, decline or withdraw.
 ///   pending:  show my trade code, check and verify what I receive.
-///   closed:   show the outcome. Items and people stay reachable.
+///   closed:   show the outcome. The rating prompt opens once, when the trade
+///             ends and the user has not answered it yet. The saved rating
+///             stays visible afterwards.
 class TradeScreen extends StatefulWidget {
   const TradeScreen({super.key, required this.tradeId});
 
@@ -31,6 +37,7 @@ class _TradeScreenState extends State<TradeScreen> {
   final CycleService _cycles = CycleService();
   final TradeActionService _trades = TradeActionService();
   final TradeDetailsService _details = TradeDetailsService();
+  final RatingService _ratings = RatingService();
 
   _TradeData? _data;
   bool _loading = true;
@@ -38,6 +45,10 @@ class _TradeScreenState extends State<TradeScreen> {
 
   /// True while an accept, decline, withdraw or cancel is running.
   bool _busy = false;
+
+  /// The rating prompt opens at most once per visit to this screen. After
+  /// the user answers it, the database refuses a rating anyway.
+  bool _ratingPrompted = false;
 
   @override
   void initState() {
@@ -95,6 +106,10 @@ class _TradeScreenState extends State<TradeScreen> {
         }
       }
 
+      // 6. The rating state. Only once the trade has ended, because a
+      //    rating is never possible before that.
+      final rating = status.isActive ? null : await _loadRating();
+
       if (!mounted) return;
       setState(() {
         _data = _TradeData(
@@ -110,6 +125,7 @@ class _TradeScreenState extends State<TradeScreen> {
           exchanges: exchanges,
           profiles: profiles,
           contacts: contacts,
+          rating: rating,
         );
       });
     } catch (e) {
@@ -119,6 +135,9 @@ class _TradeScreenState extends State<TradeScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+
+    // Once the trade is on screen, offer the rating if it is still open.
+    await _maybePromptRating();
   }
 
   /// One person's contact. A failure is kept per person, so the others still show.
@@ -133,6 +152,34 @@ class _TradeScreenState extends State<TradeScreen> {
       debugPrint('Trade contact failed: $e');
       return const _Contact(failed: true);
     }
+  }
+
+  /// The rating state. A failure hides the rating, but never the trade.
+  Future<TradeRatingState?> _loadRating() async {
+    try {
+      return await _ratings.fetchState(widget.tradeId);
+    } catch (e) {
+      debugPrint('Trade rating load failed: $e');
+      return null;
+    }
+  }
+
+  /// Opens the rating prompt straight away if it is still open. The user
+  /// must rate or close it right here. Once closed, the trade never offers
+  /// it again, because the database records the decision.
+  Future<void> _maybePromptRating() async {
+    if (_ratingPrompted || !mounted) return;
+    final rating = _data?.rating;
+    if (rating == null || !rating.canRate) return;
+
+    _ratingPrompted = true;
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RateTradeScreen(tradeId: widget.tradeId),
+      ),
+    );
+    if (mounted) await _load();
   }
 
   // ---------------------------------------------------------------------------
@@ -176,7 +223,8 @@ class _TradeScreenState extends State<TradeScreen> {
   }
 
   /// Declines a proposal (before I accept) or withdraws (after I accepted).
-  /// For a pending trade, the same call cancels it.
+  /// For a pending trade, the same call cancels it. If the cancel allows a
+  /// rating, the prompt opens right after, through _load.
   Future<void> _cancel({required bool proposal}) async {
     if (_busy) return;
 
@@ -187,22 +235,27 @@ class _TradeScreenState extends State<TradeScreen> {
     if (reason == null || !mounted) return;
 
     setState(() => _busy = true);
+    var done = false;
     try {
       await _trades.cancelTrade(tradeId: widget.tradeId, reason: reason);
-      if (!mounted) return;
-      showAppMessage(
-        context,
-        proposal ? 'Trade declined.' : 'Trade cancelled.',
-      );
-      await _load();
+      done = true;
+      if (mounted) {
+        showAppMessage(
+          context,
+          proposal ? 'Trade declined.' : 'Trade cancelled.',
+        );
+      }
     } on TradeActionException catch (e) {
       if (mounted) showAppMessage(context, e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+
+    if (done) await _load();
   }
 
-  /// Opens the verify screen for the items I receive. Reloads when it closes.
+  /// Opens the verify screen for the items I receive. Reloads when it closes,
+  /// which may open the rating prompt if this verification ended the trade.
   Future<void> _openVerify(_TradeData data) async {
     final incoming = data.incoming;
     if (incoming.isEmpty) return;
@@ -218,7 +271,7 @@ class _TradeScreenState extends State<TradeScreen> {
         ),
       ),
     );
-    if (changed == true) _load();
+    if (changed == true) await _load();
   }
 
   /// Opens one item's full page. Previous and Next move through the lane.
@@ -259,6 +312,8 @@ class _TradeScreenState extends State<TradeScreen> {
     }
     if (data == null) return const SizedBox.shrink();
 
+    final rating = data.rating;
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -268,6 +323,10 @@ class _TradeScreenState extends State<TradeScreen> {
           _buildHeader(data),
           const SizedBox(height: AppSpacing.lg),
           _buildStateBanner(data),
+          if (rating != null && rating.rated) ...[
+            const SizedBox(height: AppSpacing.lg),
+            SavedRatingCard(state: rating),
+          ],
           if (data.showCode) ...[
             const SizedBox(height: AppSpacing.lg),
             _CodeCard(code: data.code),
@@ -808,6 +867,7 @@ class _TradeData {
     required this.exchanges,
     required this.profiles,
     required this.contacts,
+    this.rating,
   });
 
   final TradeStatus status;
@@ -833,6 +893,9 @@ class _TradeData {
 
   /// Contact result of each other person, by user id.
   final Map<String, _Contact> contacts;
+
+  /// Rating state for the person who gives me items. Null for active trades.
+  final TradeRatingState? rating;
 
   bool get isProposed => status == TradeStatus.proposed;
   bool get isPending => status == TradeStatus.pending;
