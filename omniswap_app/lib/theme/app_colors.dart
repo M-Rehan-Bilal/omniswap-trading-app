@@ -11,6 +11,14 @@ abstract final class AppColors {
   static const Color yellowSoft = Color(0xFFFFF7B3);
   static const Color gold = Color(0xFFF2C94C);
 
+  // Hero gradient (header on Welcome, Home and Profile).
+  // Deep navy at the top, cobalt at the bottom. Darker than the brand blue,
+  // so the yellow logo mark and the white text stand out.
+  static const Color heroStart = Color(0xFF0A1450);
+  static const Color heroEnd = Color(0xFF1F3FD8);
+  static const Color darkHeroStart = Color(0xFF0B1022);
+  static const Color darkHeroEnd = Color(0xFF1C2A78);
+
   // Neutrals (light)
   static const Color white = Color(0xFFFFFFFF);
   static const Color ink = Color(0xFF141B2D);
@@ -26,6 +34,11 @@ abstract final class AppColors {
   static const Color dangerContainer = Color(0xFFFDECEA);
   static const Color success = Color(0xFF1E7A46);
   static const Color successContainer = Color(0xFFD9F2E3);
+
+  // Snack bars: dark in light mode, raised in dark mode, so they never
+  // blend into the page or the blue header.
+  static const Color snack = Color(0xFF1B2238);
+  static const Color darkSnack = Color(0xFF2B3550);
 
   // Dark theme
   static const Color darkBackground = Color(0xFF0F1420);
