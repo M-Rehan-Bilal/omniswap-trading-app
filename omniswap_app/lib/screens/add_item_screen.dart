@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/item_condition.dart';
 import '../services/item_service.dart';
@@ -31,20 +30,17 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
-  final TextEditingController _yearController = TextEditingController();
 
   final List<Uint8List> _photos = [];
   ItemCondition? _condition;
+  int _manufactureYear = kYearNotSet;
   bool _saving = false;
   bool _postingNow = false; // which button started the save
-
-  bool get _canAddPhoto => _photos.length < ItemService.maxPhotos;
 
   @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _yearController.dispose();
     super.dispose();
   }
 
@@ -58,7 +54,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
   // ---------------------------------------------------------------------------
 
   Future<void> _addPhoto() async {
-    if (!_canAddPhoto) {
+    if (_photos.length >= ItemService.maxPhotos) {
       _showMessage('You can add up to ${ItemService.maxPhotos} photos.');
       return;
     }
@@ -80,7 +76,6 @@ class _AddItemScreenState extends State<AddItemScreen> {
   Future<void> _save({required bool postNow}) async {
     final title = _titleController.text.trim();
     final description = _descriptionController.text.trim();
-    final yearText = _yearController.text.trim();
 
     if (_photos.isEmpty) {
       _showMessage('Add at least one photo.');
@@ -96,14 +91,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
       return;
     }
 
-    int? year;
-    if (yearText.isNotEmpty) {
-      year = int.tryParse(yearText);
-      if (year == null || year < 1900 || year > 2100) {
-        _showMessage('Enter a manufacture year between 1900 and 2100.');
-        return;
-      }
-    }
+    // The dropdown only offers valid years, so no range check is needed here.
+    final year = _manufactureYear == kYearNotSet ? null : _manufactureYear;
 
     FocusScope.of(context).unfocus();
     setState(() {
@@ -206,15 +195,11 @@ class _AddItemScreenState extends State<AddItemScreen> {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              TextField(
-                controller: _yearController,
-                enabled: !_saving,
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(4),
-                ],
-                decoration: const InputDecoration(hintText: 'e.g. 2021'),
+              ManufactureYearDropdown(
+                value: _manufactureYear,
+                onChanged: _saving
+                    ? null
+                    : (year) => setState(() => _manufactureYear = year),
               ),
             ],
           ),
@@ -225,15 +210,12 @@ class _AddItemScreenState extends State<AddItemScreen> {
   }
 
   Widget _buildPhotoSection() {
-    final tileCount = _photos.length + (_canAddPhoto ? 1 : 0);
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            FieldLabel('Photos (up to ${ItemService.maxPhotos})'),
+            const Expanded(child: FieldLabel('Photos')),
             Text(
               '${_photos.length}/${ItemService.maxPhotos}',
               style: context.texts.bodySmall,
@@ -241,23 +223,13 @@ class _AddItemScreenState extends State<AddItemScreen> {
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
-        SizedBox(
-          height: 86,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(top: 6, right: 6),
-            itemCount: tileCount,
-            separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
-            itemBuilder: (context, index) {
-              if (index == _photos.length) {
-                return AddPhotoTile(onTap: _saving ? null : _addPhoto);
-              }
-              return RemovablePhotoTile(
-                onRemove: _saving ? null : () => _removePhoto(index),
-                child: Image.memory(_photos[index], fit: BoxFit.cover),
-              );
-            },
-          ),
+        PhotoGrid(
+          photoCount: _photos.length,
+          maxPhotos: ItemService.maxPhotos,
+          onAdd: _saving ? null : _addPhoto,
+          onRemove: _saving ? null : _removePhoto,
+          photoBuilder: (_, index) =>
+              Image.memory(_photos[index], fit: BoxFit.cover),
         ),
       ],
     );
