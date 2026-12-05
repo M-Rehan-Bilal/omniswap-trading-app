@@ -2,11 +2,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/trade_summary.dart';
 
-/// Loads every trade the signed-in user takes part in.
+/// Loads every trade the signed-in user takes part in: direct trades and
+/// cycles, in every status.
 ///
 /// RLS already limits the rows: `trades`, `trade_items`, and the item
 /// photos are visible only to participants. `trade_participants` shows only
-/// my own row, so the other person's verification stays hidden.
+/// my own row, so the other people's codes stay hidden.
 class TradeListService {
   TradeListService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
@@ -22,28 +23,29 @@ class TradeListService {
     return user.id;
   }
 
-  /// Open trades first, then the rest. Newest first within each group.
+  /// Trades still in progress or waiting for acceptance first, then the
+  /// rest. Newest first within each group.
   Future<List<TradeSummary>> fetchMyTrades() async {
     final me = _me;
 
     final tradeRows = _maps(await _client
         .from('trades')
-        .select('id, status, created_at, ended_at, verify_by, cancel_reason')
+        .select('id, status, trade_type, created_at, ended_at, verify_by, '
+        'cancel_reason')
         .order('created_at', ascending: false));
     if (tradeRows.isEmpty) return [];
 
     final ids = [for (final row in tradeRows) row['id'] as String];
 
-    // My own participation row: verification status only.
+    // My own participation row: acceptance and verification only.
     final participantRows = _maps(await _client
         .from('trade_participants')
-        .select('trade_id, received_verified_at')
+        .select('trade_id, accepted_at, received_verified_at')
         .eq('user_id', me)
         .inFilter('trade_id', ids));
 
-    final iVerifiedByTrade = {
-      for (final row in participantRows)
-        row['trade_id'] as String: row['received_verified_at'] != null,
+    final mineByTrade = {
+      for (final row in participantRows) row['trade_id'] as String: row,
     };
 
     // Every item in these trades, with its giver and receiver.
@@ -53,8 +55,10 @@ class TradeListService {
         'items(title, item_images(position, storage_key))')
         .inFilter('trade_id', ids));
 
+    final rowsByTrade = <String, List<Map<String, dynamic>>>{};
     final otherIds = <String>{};
     for (final row in itemRows) {
+      rowsByTrade.putIfAbsent(row['trade_id'] as String, () => []).add(row);
       for (final key in const ['giver_user_id', 'receiver_user_id']) {
         final id = row[key] as String;
         if (id != me) otherIds.add(id);
@@ -62,36 +66,36 @@ class TradeListService {
     }
     final names = await _loadNames(otherIds);
 
-    final rowsByTrade = <String, List<Map<String, dynamic>>>{};
-    for (final row in itemRows) {
-      rowsByTrade.putIfAbsent(row['trade_id'] as String, () => []).add(row);
-    }
-
     // First pass: read the rows. Photo paths are signed in one batch after.
     final drafts = <_TradeDraft>[];
     for (final trade in tradeRows) {
       final id = trade['id'] as String;
       final rows = rowsByTrade[id] ?? const <Map<String, dynamic>>[];
 
-      String? counterpartId;
+      // Everyone who gives or receives in this trade, in order of appearance.
+      final people = <String>{};
       final giving = <_EntryDraft>[];
       final receiving = <_EntryDraft>[];
 
       for (final row in rows) {
         final giver = row['giver_user_id'] as String;
         final receiver = row['receiver_user_id'] as String;
-        counterpartId ??= giver == me ? receiver : giver;
+        people
+          ..add(giver)
+          ..add(receiver);
 
         final entry = _EntryDraft.fromRow(row['items']);
         (giver == me ? giving : receiving).add(entry);
       }
 
+      final mine = mineByTrade[id];
       drafts.add(_TradeDraft(
         trade: trade,
-        counterpartId: counterpartId,
+        participantIds: people.toList(),
         giving: giving,
         receiving: receiving,
-        iVerified: iVerifiedByTrade[id] ?? false,
+        iAccepted: mine?['accepted_at'] != null,
+        iVerified: mine?['received_verified_at'] != null,
       ));
     }
 
@@ -111,11 +115,15 @@ class TradeListService {
         TradeSummary(
           id: draft.trade['id'] as String,
           status: TradeStatus.fromDb(draft.trade['status'] as String),
+          isCycle: draft.trade['trade_type'] == 'cycle',
           createdAt: DateTime.parse(draft.trade['created_at'] as String),
           endedAt: _parseOrNull(draft.trade['ended_at']),
           verifyBy: _parseOrNull(draft.trade['verify_by']),
           cancelReason: draft.trade['cancel_reason'] as String?,
-          counterpartName: names[draft.counterpartId ?? ''] ?? 'Unknown user',
+          otherNames: [
+            for (final id in draft.participantIds)
+              if (id != me) names[id] ?? 'Unknown user',
+          ],
           giving: [
             for (final e in draft.giving)
               TradeEntry(title: e.title, url: urlOf(e.path)),
@@ -124,6 +132,7 @@ class TradeListService {
             for (final e in draft.receiving)
               TradeEntry(title: e.title, url: urlOf(e.path)),
           ],
+          iAccepted: draft.iAccepted,
           iVerified: draft.iVerified,
         ),
     ];
@@ -171,16 +180,20 @@ class TradeListService {
 class _TradeDraft {
   const _TradeDraft({
     required this.trade,
-    required this.counterpartId,
+    required this.participantIds,
     required this.giving,
     required this.receiving,
+    required this.iAccepted,
     required this.iVerified,
   });
 
   final Map<String, dynamic> trade;
-  final String? counterpartId;
+
+  /// Everyone who gives or receives in the trade, including me.
+  final List<String> participantIds;
   final List<_EntryDraft> giving;
   final List<_EntryDraft> receiving;
+  final bool iAccepted;
   final bool iVerified;
 }
 

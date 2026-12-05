@@ -11,6 +11,7 @@ import '../widgets/listing_card.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'all_listings_screen.dart';
 import 'post_details_screen.dart';
+import 'trade_chain_screen.dart';
 
 /// Room under the scroll content, so the last row clears the bottom bar.
 const double _bottomClearance = 110;
@@ -231,7 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// Opens the product page of the post. Making an offer happens there.
+  /// Opens the product page of a direct match. Making an offer happens there.
   void _openPost(PostListing post) {
     Navigator.push(
       context,
@@ -239,6 +240,25 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => PostDetailsScreen(postId: post.postId),
       ),
     );
+  }
+
+  /// Opens a match. A cycle opens the Trade Chain screen, where it can be
+  /// proposed. A direct match opens the post.
+  void _openMatch(TradeMatch match) {
+    final ring = match.ring;
+    if (match.isCycle && ring != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TradeChainScreen(
+            ring: ring,
+            fromSearch: match.fromSearch,
+          ),
+        ),
+      );
+      return;
+    }
+    _openPost(match.post);
   }
 
   void _openSeeAll(String title, List<TradeMatch> matches) {
@@ -249,7 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
           title: title,
           matches: matches,
           urlFor: _urlFor,
-          onPostTap: _openPost,
+          onMatchTap: _openMatch,
         ),
       ),
     );
@@ -320,7 +340,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   emptyText: 'No trades or cycles found right now.',
                   loading: false,
                   urlFor: _urlFor,
-                  onTap: _openPost,
+                  onMatchTap: _openMatch,
                 ),
               ],
 
@@ -338,7 +358,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     : 'No trades or cycles for your listings yet.',
                 loading: _loadingListings && _matchPosts.isEmpty,
                 urlFor: _urlFor,
-                onTap: _openPost,
+                onMatchTap: _openMatch,
               ),
 
               // Offers sent to you are not built yet, so this section stays
@@ -457,14 +477,14 @@ class _CardRow extends StatelessWidget {
     required this.emptyText,
     required this.loading,
     required this.urlFor,
-    required this.onTap,
+    required this.onMatchTap,
   });
 
   final List<TradeMatch> matches;
   final String emptyText;
   final bool loading;
   final String? Function(PostListing post) urlFor;
-  final ValueChanged<PostListing> onTap;
+  final ValueChanged<TradeMatch> onMatchTap;
 
   static const double _rowHeight = 200;
 
@@ -495,7 +515,7 @@ class _CardRow extends StatelessWidget {
             imageUrl: urlFor(post),
             cycleLength: match.cycleLength,
             width: AppSizes.listingCardWidth,
-            onTap: () => onTap(post),
+            onTap: () => onMatchTap(match),
           );
         },
       ),

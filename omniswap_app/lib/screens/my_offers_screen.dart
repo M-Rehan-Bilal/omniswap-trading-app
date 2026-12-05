@@ -12,8 +12,9 @@ import 'offer_details_screen.dart';
 import 'trade_screen.dart';
 
 /// The Trades tab. It shows only current items: pending offers I sent,
-/// pending offers made to me, and trades still in progress. Closed items
-/// live in the History screen.
+/// pending offers made to me, and trades still open. That includes direct
+/// trades, cycles still waiting for acceptance, and cycles in progress.
+/// Closed items live in the History screen.
 class MyOffersScreen extends StatefulWidget {
   const MyOffersScreen({super.key, this.service, this.tradeService});
 
@@ -55,7 +56,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   List<OfferSummary> get _received =>
       [for (final o in _offers) if (!o.isSent && o.isPending) o];
 
-  List<TradeSummary> get _accepted =>
+  List<TradeSummary> get _openTrades =>
       [for (final t in _trades) if (t.isActive) t];
 
   // ---------------------------------------------------------------------------
@@ -133,8 +134,9 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     if (done) _refreshAll(showSpinner: false);
   }
 
-  /// Opens the trade screen (trade code and verification).
-  /// Refreshes on return, because verifying can complete a trade.
+  /// Opens the trade screen: trade code and verification for a pending
+  /// trade, or accept / decline for a cycle proposal.
+  /// Refreshes on return, because accepting or verifying can change a trade.
   Future<void> _openTrade(TradeSummary trade) async {
     await Navigator.push(
       context,
@@ -175,7 +177,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   Widget build(BuildContext context) {
     final sent = _sent;
     final received = _received;
-    final accepted = _accepted;
+    final trades = _openTrades;
 
     return DefaultTabController(
       length: 3,
@@ -195,7 +197,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
             tabs: [
               Tab(text: 'Sent (${sent.length})'),
               Tab(text: 'Received (${received.length})'),
-              Tab(text: 'Accepted (${accepted.length})'),
+              Tab(text: 'Trades (${trades.length})'),
             ],
           ),
         ),
@@ -224,7 +226,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
               onClose: _closeOffer,
             ),
             _TradeList(
-              trades: accepted,
+              trades: trades,
               loading: _tradesLoading && _trades.isEmpty,
               error: _trades.isEmpty ? _tradesError : null,
               onRefresh: () => _refreshAll(showSpinner: false),
@@ -447,7 +449,7 @@ class _ThumbRow extends StatelessWidget {
 }
 
 // -----------------------------------------------------------------------------
-// Accepted (trades in progress)
+// Trades (direct trades and cycles that are still open)
 // -----------------------------------------------------------------------------
 
 class _TradeList extends StatelessWidget {
@@ -487,8 +489,8 @@ class _TradeList extends StatelessWidget {
             ? [
           const EmptyState(
             icon: Icons.swap_horiz_rounded,
-            message: 'No trades in progress.\n'
-                'Accepted offers appear here until both sides verify.',
+            message: 'No open trades.\n'
+                'Accepted trades and cycle proposals appear here.',
           ),
         ]
             : [
@@ -519,6 +521,19 @@ class _TradeCard extends StatelessWidget {
     final texts = context.texts;
     final deadline = trade.deadlineLabel;
 
+    final String buttonLabel;
+    final IconData buttonIcon;
+    if (trade.isProposed) {
+      buttonLabel = 'Review trade';
+      buttonIcon = Icons.rule_rounded;
+    } else if (trade.iVerified) {
+      buttonLabel = 'Open trade';
+      buttonIcon = Icons.open_in_new_rounded;
+    } else {
+      buttonLabel = 'Meet and verify';
+      buttonIcon = Icons.qr_code_scanner_rounded;
+    }
+
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -531,7 +546,7 @@ class _TradeCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'With ${trade.counterpartName}',
+                      trade.headline,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: texts.titleMedium,
@@ -553,7 +568,21 @@ class _TradeCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              TradeStatusChip(trade.status),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TradeStatusChip(trade.status),
+                  if (trade.isCycle) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    StatusChip(
+                      label: '${trade.participantCount}-way',
+                      tone: ChipTone.primary,
+                      icon: Icons.sync_alt_rounded,
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -565,13 +594,8 @@ class _TradeCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           ElevatedButton.icon(
             onPressed: onOpen,
-            icon: Icon(
-              trade.iVerified
-                  ? Icons.open_in_new_rounded
-                  : Icons.qr_code_scanner_rounded,
-              size: 18,
-            ),
-            label: Text(trade.iVerified ? 'Open trade' : 'Meet and verify'),
+            icon: Icon(buttonIcon, size: 18),
+            label: Text(buttonLabel),
           ),
         ],
       ),
@@ -643,15 +667,24 @@ class _StatusNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final name = trade.counterpartName;
-    final verified = trade.iVerified;
 
-    final icon = verified
-        ? Icons.hourglass_bottom_rounded
-        : Icons.qr_code_2_rounded;
-    final text = verified
-        ? 'You verified your items. Waiting for $name to verify theirs.'
-        : "Meet up, check the items, then enter $name's trade code.";
+    final IconData icon;
+    final String text;
+    if (trade.isProposed) {
+      icon = trade.iAccepted
+          ? Icons.hourglass_bottom_rounded
+          : Icons.rule_rounded;
+      text = trade.iAccepted
+          ? 'You accepted. Waiting for the others to accept.'
+          : 'Review the trade, then accept it or decline.';
+    } else if (trade.iVerified) {
+      icon = Icons.hourglass_bottom_rounded;
+      text = 'You verified your items. Waiting for the others to verify.';
+    } else {
+      icon = Icons.qr_code_2_rounded;
+      text = 'Meet up, check the items, then enter the trade code of the '
+          'person giving you items.';
+    }
 
     return Container(
       width: double.infinity,

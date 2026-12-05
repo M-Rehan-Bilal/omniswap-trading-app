@@ -5,16 +5,9 @@ import '../services/trade_action_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 
-/// Reasons for cancelling a trade. The keys match the cancel_reason enum in the database.
-const Map<String, String> _cancelReasons = {
-  'changed_mind': 'Changed my mind',
-  'item_unavailable': 'Item not available',
-  'no_show': 'Other person did not show up',
-  'verification_failed': 'Code or item did not match',
-  'other': 'Other',
-};
-
-/// Where I check the items I receive and enter the other person's code.
+/// Where I check the items I receive and enter the trade code of the person
+/// giving them to me. In a cycle that is the previous person in the ring.
+/// Pops with true once the trade changed (verified or cancelled).
 class VerifyItemScreen extends StatefulWidget {
   const VerifyItemScreen({
     super.key,
@@ -68,8 +61,8 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     showAppMessage(context, text);
   }
 
-  /// Sends the code to the database. The database checks it against the other
-  /// person's code, and completes the trade when both sides have verified.
+  /// Sends the code to the database. The database checks it against the
+  /// giver's code, and completes the trade once everyone has verified.
   Future<void> _completeTrade() async {
     if (!_canComplete) return;
     setState(() => _busy = true);
@@ -89,7 +82,10 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
   Future<void> _rejectAndCancel() async {
     if (_busy) return;
 
-    final reason = await _pickCancelReason();
+    final reason = await showCancelReasonDialog(
+      context,
+      title: 'Cancel this trade?',
+    );
     if (reason == null || !mounted) return;
 
     setState(() => _busy = true);
@@ -102,58 +98,6 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// Shows the reason list. Returns the chosen key, or null if the user backs out.
-  Future<String?> _pickCancelReason() {
-    String? reason;
-
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (innerContext, setDialogState) {
-          final colors = innerContext.colors;
-
-          return AlertDialog(
-            title: const Text('Cancel this trade?'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Choose a reason. It is required.',
-                  style: innerContext.texts.bodyMedium,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                for (final entry in _cancelReasons.entries)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: Text(entry.value),
-                    trailing: reason == entry.key
-                        ? Icon(Icons.check_circle, color: colors.primary)
-                        : Icon(Icons.circle_outlined, color: colors.outline),
-                    onTap: () => setDialogState(() => reason = entry.key),
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Keep trade'),
-              ),
-              TextButton(
-                onPressed: reason == null
-                    ? null
-                    : () => Navigator.pop(dialogContext, reason),
-                style: TextButton.styleFrom(foregroundColor: colors.error),
-                child: const Text('Cancel trade'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
   }
 
   @override

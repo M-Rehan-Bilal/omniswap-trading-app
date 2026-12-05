@@ -1,0 +1,116 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../config/app_limits.dart' show kMaxCycleLength;
+import '../models/post_listing.dart';
+import '../models/trade_participant.dart';
+import 'trade_cycle_finder.dart' show kMinCycleLength;
+
+/// An error the user can read. The message is shown as-is.
+class CycleException implements Exception {
+  const CycleException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Everything a trade cycle needs from the database. Declining or
+/// withdrawing a proposal uses TradeActionService.cancelTrade.
+class CycleService {
+  CycleService([SupabaseClient? client])
+      : _client = client ?? Supabase.instance.client;
+
+  final SupabaseClient _client;
+
+  String get currentUserId {
+    final user = _client.auth.currentUser;
+    if (user == null) throw const CycleException('You are not signed in.');
+    return user.id;
+  }
+
+  /// Proposes a cycle and returns the trade id.
+  ///
+  /// [ring] must start with one of the signed-in user's own posts. The ring
+  /// closes back to the first post automatically.
+  /// [fromSearch] is true for Find Trade cycles (TradeMatch.fromSearch).
+  Future<String> proposeCycle({
+    required List<PostListing> ring,
+    required bool fromSearch,
+  }) async {
+    if (ring.length < kMinCycleLength || ring.length > kMaxCycleLength) {
+      throw CycleException(
+        'A trade cycle needs between $kMinCycleLength and '
+            '$kMaxCycleLength posts.',
+      );
+    }
+    if (ring.first.ownerId != currentUserId) {
+      throw const CycleException('A cycle must start with your own post.');
+    }
+
+    try {
+      final tradeId = await _client.rpc('propose_cycle', params: {
+        'p_post_ids': [for (final post in ring) post.postId],
+        'p_search_closing': fromSearch,
+      });
+      return tradeId as String;
+    } on PostgrestException catch (e) {
+      throw CycleException(_messageFor(e));
+    }
+  }
+
+  /// Accepts a proposed cycle. Returns true when this was the last
+  /// acceptance, so the trade has started. Returns false while others are
+  /// still to accept.
+  Future<bool> acceptCycle(String tradeId) async {
+    try {
+      final started = await _client.rpc(
+        'accept_cycle',
+        params: {'p_trade_id': tradeId},
+      );
+      return started == true;
+    } on PostgrestException catch (e) {
+      throw CycleException(_messageFor(e));
+    }
+  }
+
+  /// Everyone in one trade, with progress. Codes and phone numbers are
+  /// never included. Only participants may call this.
+  Future<List<TradeParticipant>> fetchParticipants(String tradeId) async {
+    try {
+      final raw = await _client.rpc(
+        'get_trade_participants',
+        params: {'p_trade_id': tradeId},
+      );
+      return [
+        for (final row in (raw as List<dynamic>? ?? const <dynamic>[]))
+          TradeParticipant.fromJson(row as Map<String, dynamic>),
+      ];
+    } on PostgrestException catch (e) {
+      throw CycleException(_messageFor(e));
+    }
+  }
+
+  /// WhatsApp number of another person in the same trade, or null if it is
+  /// not available. Available while the trade is proposed or pending.
+  Future<String?> fetchContact({
+    required String tradeId,
+    required String userId,
+  }) async {
+    try {
+      final number = await _client.rpc('get_trade_contact', params: {
+        'p_trade_id': tradeId,
+        'p_other_user_id': userId,
+      });
+      return number is String && number.isNotEmpty ? number : null;
+    } on PostgrestException catch (e) {
+      throw CycleException(_messageFor(e));
+    }
+  }
+
+  /// Errors raised by our SQL functions (code P0001) carry readable messages.
+  static String _messageFor(PostgrestException e) {
+    if (e.code == 'P0001' && e.message.isNotEmpty) return e.message;
+    return 'Something went wrong. Please try again.';
+  }
+}
