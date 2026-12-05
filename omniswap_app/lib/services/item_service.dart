@@ -9,6 +9,20 @@ import '../models/item_condition.dart';
 // Re-exported so screens that import this file can still use ItemCondition.
 export '../models/item_condition.dart';
 
+/// An error the user can read. The message is shown as-is.
+class ItemException implements Exception {
+  const ItemException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+const String _cannotDeleteMessage =
+    'This item is in a post, or was part of an offer or trade, so it cannot '
+    'be deleted.';
+
 class ItemService {
   ItemService({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;
@@ -240,6 +254,51 @@ class ItemService {
       try {
         await storage.remove(removedPaths);
       } catch (_) {}
+    }
+  }
+
+  /// Deletes an unposted item from the signed-in user's inventory. Its photo
+  /// rows are removed by the database cascade. Items that are in a post, or
+  /// that were ever part of an offer or trade, cannot be deleted. The database
+  /// enforces that rule, and this method reports it.
+  ///
+  /// Photo files are removed afterwards. If a file is still used elsewhere
+  /// (for example, a photo shared through a trade), the storage policy keeps
+  /// it, and that failure is ignored here.
+  Future<void> deleteItem({
+    required String itemId,
+    required List<String> photoPaths,
+  }) async {
+    final userId = _requireUserId();
+
+    try {
+      final rows = await _client
+          .from('items')
+          .delete()
+          .eq('id', itemId)
+          .eq('owner_id', userId)
+          .eq('status', 'available')
+          .isFilter('post_id', null)
+          .select('id');
+
+      // RLS matches nothing when the item is posted or has trade history.
+      if (rows.isEmpty) {
+        throw const ItemException(_cannotDeleteMessage);
+      }
+    } on PostgrestException catch (e) {
+      // 23503: another row still refers to this item.
+      if (e.code == '23503') {
+        throw const ItemException(_cannotDeleteMessage);
+      }
+      rethrow;
+    }
+
+    if (photoPaths.isNotEmpty) {
+      try {
+        await _client.storage.from(photoBucket).remove(photoPaths);
+      } catch (_) {
+        // The item is already gone. A leftover file is harmless.
+      }
     }
   }
 

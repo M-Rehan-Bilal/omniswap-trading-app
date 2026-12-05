@@ -10,6 +10,9 @@ import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/photo_picker.dart';
 
+/// What happened on this screen, so the inventory knows what to show.
+enum ItemDetailsOutcome { updated, deleted }
+
 /// One photo on the details screen. An existing photo has a storage path.
 /// A photo picked in this session has only bytes until save uploads it.
 class _PhotoDraft {
@@ -47,6 +50,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   int _photoIndex = 0;
   bool _editing = false;
   bool _saving = false;
+  bool _deleting = false;
 
   /// Posted items are view-only. The database enforces the same rule.
   bool get _locked => widget.item.isPosted;
@@ -166,11 +170,43 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       }
 
       if (!mounted) return;
-      Navigator.pop(context, true); // Inventory reloads when it sees true
+      Navigator.pop(context, ItemDetailsOutcome.updated);
     } catch (_) {
       _showMessage('Could not save changes. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Asks first, then deletes the item and its photos. Pops with
+  /// [ItemDetailsOutcome.deleted] so the inventory can show a confirmation.
+  Future<void> _confirmDelete() async {
+    if (_deleting || _saving) return;
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Delete this item?',
+      message: '"${widget.item.title}" and its photos will be removed '
+          'permanently. This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _deleting = true);
+    try {
+      await _service.deleteItem(
+        itemId: widget.item.id,
+        photoPaths: widget.item.photoPaths,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, ItemDetailsOutcome.deleted);
+    } on ItemException catch (e) {
+      _showMessage(e.message);
+    } catch (_) {
+      _showMessage('Could not delete the item. Please try again.');
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 
@@ -195,8 +231,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
               if (_locked) ...[
                 const InfoBanner(
                   icon: Icons.lock_outline_rounded,
-                  message: "This item is in a post, so it can't be edited. "
-                      'Remove the post to make changes.',
+                  message: "This item is in a post, so it can't be edited or "
+                      'deleted. Remove the post to make changes.',
                   highlighted: true,
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -251,6 +287,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
               if (_editing) ...[
                 const SizedBox(height: AppSpacing.xxl),
                 _buildActionButtons(),
+              ],
+              if (!_editing && !_locked) ...[
+                const SizedBox(height: AppSpacing.xxl),
+                _buildDeleteSection(),
               ],
             ],
           ),
@@ -351,6 +391,82 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Delete area at the bottom of the view. It is set apart with a red tint,
+  /// so it reads as a separate, deliberate action.
+  Widget _buildDeleteSection() {
+    final colors = context.colors;
+    final texts = context.texts;
+    final busy = _deleting;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: colors.errorContainer.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: colors.error.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: colors.error,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  'Delete this item',
+                  style: texts.titleSmall?.copyWith(color: colors.error),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'The item and its photos are removed from your inventory. This '
+                "can't be undone. Items that were part of an offer or trade "
+                "can't be deleted, so trade records stay complete.",
+            style: texts.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: busy || _saving ? null : _confirmDelete,
+              icon: busy
+                  ? SizedBox(
+                height: 18,
+                width: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.error,
+                ),
+              )
+                  : const Icon(Icons.delete_outline_rounded, size: 18),
+              label: const Text('Delete item'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: colors.error,
+                side: BorderSide(color: colors.error),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

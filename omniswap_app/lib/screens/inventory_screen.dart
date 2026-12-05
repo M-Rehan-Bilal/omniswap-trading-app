@@ -134,11 +134,19 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _openDetails(InventoryItem item) async {
-    final changed = await Navigator.push<bool>(
+    final outcome = await Navigator.push<ItemDetailsOutcome>(
       context,
       MaterialPageRoute(builder: (_) => ItemDetailsScreen(item: item)),
     );
-    if (changed == true) _load();
+    if (outcome == null || !mounted) return;
+
+    await _load();
+    if (outcome == ItemDetailsOutcome.deleted) {
+      _showBanner(
+        title: 'Item deleted',
+        subtitle: 'It and its photos were removed',
+      );
+    }
   }
 
   Future<void> _onCardTap(InventoryItem item) async {

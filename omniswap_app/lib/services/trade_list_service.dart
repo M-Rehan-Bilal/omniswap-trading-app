@@ -85,7 +85,14 @@ class TradeListService {
           ..add(receiver);
 
         final entry = _EntryDraft.fromRow(row['items']);
-        (giver == me ? giving : receiving).add(entry);
+
+        if (giver == me) {
+          giving.add(entry);
+        } else if (receiver == me) {
+          receiving.add(entry);
+        }
+        // Otherwise the item moves between two other people in a cycle,
+        // so it is not part of my side of the trade.
       }
 
       final mine = mineByTrade[id];
