@@ -33,7 +33,7 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
       setState(() => _selected.remove(item.id));
       return;
     }
-    if (item.isPosted || _limitReached) return;
+    if (!item.canPost || _limitReached) return;
     setState(() => _selected.add(item.id));
   }
 
@@ -119,10 +119,10 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
   Widget _buildRow(InventoryItem item) {
     final texts = context.texts;
     final colors = context.colors;
-    final posted = item.isPosted;
+    final blocked = !item.canPost;
     final selected = _selected.contains(item.id);
     // A selected item stays tappable so it can be deselected.
-    final enabled = selected || (!posted && !_limitReached);
+    final enabled = selected || (!blocked && !_limitReached);
 
     return ListTile(
       enabled: enabled,
@@ -142,7 +142,11 @@ class _ItemPickerSheetState extends State<ItemPickerSheet> {
         style: texts.titleSmall,
       ),
       subtitle: Text(
-        posted ? 'Already in a post' : item.condition.label,
+        item.inTrade
+            ? 'In a trade'
+            : item.isPosted
+            ? 'In a post'
+            : item.condition.label,
         style: texts.bodySmall,
       ),
       trailing: Checkbox(

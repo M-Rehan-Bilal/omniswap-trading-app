@@ -22,7 +22,7 @@ class TradeService {
 
   // item_images is embedded so each post can report its cover photo path.
   static const String _postSelect = 'id, owner_id, accepts_outside_wants, '
-      'items(id, title, model_name, model_key, item_condition, '
+      'items(id, title, model_name, model_key, item_condition, status, '
       'item_images(position, storage_key)), '
       'wants(group_id, model_name, model_key)';
 

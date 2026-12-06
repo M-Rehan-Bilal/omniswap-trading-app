@@ -69,6 +69,7 @@ class TradeCycleFinder {
   /// Cycle: another post on a cycle through [start] where every leg is
   /// valid, including the leg that brings items back to [start].
   List<TradeMatch> matchesFor(PostListing start) {
+    if (start.hasLockedItem) return const [];
     final direct = [
       for (final post in posts)
         if (post.ownerId != userId && _accepts(post, start.itemKeys))
@@ -103,7 +104,7 @@ class TradeCycleFinder {
   /// it. Those cycles are marked fromSearch, and propose_cycle skips the same
   /// leg when p_search_closing is true.
   List<TradeMatch> searchFor(PostListing start, String wantKey) {
-    if (wantKey.isEmpty) return const [];
+    if (wantKey.isEmpty || start.hasLockedItem) return const [];
 
     final direct = [
       for (final post in posts)
@@ -158,6 +159,8 @@ class TradeCycleFinder {
 
         // Each owner appears at most once. This also excludes start's owner.
         if (owners.contains(next.ownerId)) continue;
+        // A post with an item in a trade cannot join a new cycle.
+        if (next.hasLockedItem) continue;
         if (!_canReceive(next, last)) continue;
 
         path.add(next);

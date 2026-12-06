@@ -244,6 +244,17 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               ),
               const SizedBox(height: AppSpacing.lg),
             ],
+            if (post.hasLockedItem) ...[
+              InfoBanner(
+                icon: Icons.swap_horiz_rounded,
+                message: isOwner
+                    ? 'An item in your post is in a trade. The post stays open, '
+                    'and you can remove it once that trade ends.'
+                    : 'An item in this post is in a trade. You can still make an '
+                    'offer, and it can be accepted once that trade ends.',
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             _CoverCarousel(
               items: post.items,
               onTap: (index) => _openItem(post, index),

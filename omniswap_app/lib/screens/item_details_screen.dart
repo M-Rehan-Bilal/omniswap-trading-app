@@ -52,8 +52,15 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   bool _saving = false;
   bool _deleting = false;
 
-  /// Posted items are view-only. The database enforces the same rule.
-  bool get _locked => widget.item.isPosted;
+  /// Editing needs the item unposted and not in a trade.
+  bool get _editLocked => !widget.item.canEdit;
+
+  /// Deleting is allowed for a posted item, but not for one in a trade.
+  bool get _deleteLocked => !widget.item.canDelete;
+
+  String get _editLockMessage => widget.item.inTrade
+      ? 'This item is in a trade right now, so it cannot be edited.'
+      : 'Remove the item from its post to edit it.';
 
   @override
   void initState() {
@@ -88,8 +95,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   }
 
   void _startEditing() {
-    if (_locked) {
-      _showMessage('Remove the post to edit this item.');
+    if (_editLocked) {
+      _showMessage(_editLockMessage);
       return;
     }
     setState(() => _editing = true);
@@ -118,8 +125,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   }
 
   Future<void> _save() async {
-    if (_locked) {
-      _showMessage('Remove the post to edit this item.');
+    if (_editLocked) {
+      _showMessage(_editLockMessage);
       return;
     }
 
@@ -186,8 +193,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     final confirmed = await showConfirmDialog(
       context,
       title: 'Delete this item?',
-      message: '"${widget.item.title}" and its photos will be removed '
-          'permanently. This cannot be undone.',
+      message: widget.item.isPosted
+          ? '"${widget.item.title}" will be removed from its post and deleted. '
+          'This cannot be undone.'
+          : '"${widget.item.title}" will be deleted. This cannot be undone.',
       confirmLabel: 'Delete',
       destructive: true,
     );
@@ -195,10 +204,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
     setState(() => _deleting = true);
     try {
-      await _service.deleteItem(
-        itemId: widget.item.id,
-        photoPaths: widget.item.photoPaths,
-      );
+      await _service.deleteItem(itemId: widget.item.id);
       if (!mounted) return;
       Navigator.pop(context, ItemDetailsOutcome.deleted);
     } on ItemException catch (e) {
@@ -218,7 +224,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       appBar: AppBar(
         title: Text(_editing ? 'Edit Item' : 'Item Details'),
         actions: [
-          if (!_editing && !_locked)
+          if (!_editing && !_editLocked)
             TextButton(onPressed: _startEditing, child: const Text('Edit')),
         ],
       ),
@@ -228,11 +234,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_locked) ...[
-                const InfoBanner(
+              if (_editLocked) ...[
+                InfoBanner(
                   icon: Icons.lock_outline_rounded,
-                  message: "This item is in a post, so it can't be edited or "
-                      'deleted. Remove the post to make changes.',
+                  message: _editLockMessage,
                   highlighted: true,
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -288,7 +293,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                 const SizedBox(height: AppSpacing.xxl),
                 _buildActionButtons(),
               ],
-              if (!_editing && !_locked) ...[
+              if (!_editing && !_deleteLocked) ...[
                 const SizedBox(height: AppSpacing.xxl),
                 _buildDeleteSection(),
               ],
@@ -438,9 +443,9 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'The item and its photos are removed from your inventory. This '
-                "can't be undone. Items that were part of an offer or trade "
-                "can't be deleted, so trade records stay complete.",
+            'The item is removed from your inventory and from its post. This '
+                "can't be undone. Offers and trades that used the item keep "
+                'their record. An item in a trade in progress cannot be deleted.',
             style: texts.bodySmall,
           ),
           const SizedBox(height: AppSpacing.md),

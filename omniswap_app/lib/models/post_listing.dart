@@ -53,6 +53,7 @@ class PostedItem {
     required this.modelKey,
     required this.condition,
     required this.photos,
+    this.status = 'available',
   });
 
   final String id;
@@ -63,6 +64,9 @@ class PostedItem {
 
   /// Storage paths of the item's photos. The first one is the cover.
   final List<String> photos;
+
+  /// available or in_trade.
+  final String status;
 
   factory PostedItem.fromRow(Map<String, dynamic> row) {
     final images = [
@@ -78,6 +82,7 @@ class PostedItem {
       modelKey: row['model_key'] as String,
       condition: row['item_condition'] as String,
       photos: [for (final image in images) image['storage_key'] as String],
+      status: row['status'] as String? ?? 'available',
     );
   }
 }
@@ -103,6 +108,9 @@ class PostListing {
   final List<WantBundle> wants;
 
   Set<String> get itemKeys => {for (final item in items) item.modelKey};
+
+  /// True while an item in this post is in a trade that has started.
+  bool get hasLockedItem => items.any((item) => item.status != 'available');
 
   /// True when one wanted entry is fully covered by [haveKeys].
   /// A bundle needs every one of its items.

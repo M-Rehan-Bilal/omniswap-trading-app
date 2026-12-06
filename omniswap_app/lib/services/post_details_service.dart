@@ -15,7 +15,7 @@ class PostDetailsService {
 
   // `wants` carries group_id so single wants and bundles can be told apart.
   static const String _postSelect = 'id, owner_id, accepts_outside_wants, '
-      'items(id, title, description, item_condition, manufacture_year, '
+      'items(id, title, description, item_condition, manufacture_year, status, '
       'item_images(position, storage_key)), '
       'wants(group_id, model_name, model_key)';
 
@@ -95,6 +95,7 @@ class PostDetailsService {
       description: raw['description'] as String,
       condition: ItemCondition.fromDb(raw['item_condition'] as String),
       manufactureYear: raw['manufacture_year'] as int?,
+      status: (raw['status'] as String?) ?? 'available',
       // Skip any photo whose signed URL failed.
       photoUrls: [for (final url in urls) if (url != null) url],
     );

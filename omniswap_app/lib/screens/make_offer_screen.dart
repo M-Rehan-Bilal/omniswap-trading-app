@@ -142,7 +142,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
       if (!mounted) return;
       final offerable = {
         for (final item in items)
-          if (!item.isPosted) item.id,
+          if (item.canOffer) item.id,
       };
       setState(() {
         _inventory = items;
@@ -160,7 +160,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   }
 
   void _toggle(InventoryItem item) {
-    if (item.isPosted) return;
+    if (!item.canOffer) return;
     setState(() {
       if (!_selectedIds.remove(item.id)) _selectedIds.add(item.id);
     });
@@ -470,7 +470,7 @@ class _WantChip extends StatelessWidget {
 
 /// One inventory item. Selected items get a blue border and tinted fill.
 /// A selected item the owner does not want gets a red border and a
-/// "Not wanted" tag. Items already in a post are greyed out.
+/// "Not wanted" tag. "Items in a trade are greyed out. Items in a post can still be offered."
 class _InventoryTile extends StatelessWidget {
   const _InventoryTile({
     required this.item,
@@ -494,7 +494,7 @@ class _InventoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final texts = context.texts;
-    final enabled = !item.isPosted;
+    final enabled = item.canOffer;
 
     final Color fill = rejected
         ? colors.errorContainer
@@ -561,9 +561,12 @@ class _InventoryTile extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              enabled
-                                  ? item.condition.label
-                                  : 'Already in a post',
+                              item.inTrade
+                                  ? 'In a trade'
+                                  : [
+                                item.condition.label,
+                                if (item.isPosted) 'In a post',
+                              ].join(' · '),
                               style: texts.bodySmall,
                             ),
                           ),
