@@ -9,6 +9,7 @@ class PostDetailItem {
     required this.condition,
     required this.manufactureYear,
     required this.photoUrls,
+    this.status = 'available',
   });
 
   final String id;
@@ -24,6 +25,11 @@ class PostDetailItem {
   String? get coverUrl => photoUrls.isEmpty ? null : photoUrls.first;
 
   int get photoCount => photoUrls.length;
+
+  /// available or in_trade.
+  final String status;
+
+  bool get inTrade => status != 'available';
 }
 
 /// The public details of the post owner, plus the phone number used to
@@ -80,6 +86,9 @@ class PostDetails {
   final List<List<String>> wantGroups;
 
   bool get isBundle => items.length > 1;
+
+  /// True while an item in this post is in a trade that has started.
+  bool get hasLockedItem => items.any((item) => item.status != 'available');
 
   /// The heading for the cover at [coverIndex]. For example, "Halwa + 2 more"
   /// when the second item is showing, or just the name for a single item.

@@ -19,10 +19,6 @@ class ItemException implements Exception {
   String toString() => message;
 }
 
-const String _cannotDeleteMessage =
-    'This item is in a post, or was part of an offer or trade, so it cannot '
-    'be deleted.';
-
 class ItemService {
   ItemService({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;
@@ -119,8 +115,8 @@ class ItemService {
     }
   }
 
-  /// The signed-in user's items that are available, newest first.
-  /// Items that are in a trade or already traded are hidden.
+  /// The signed-in user's items that are available or in a trade, newest
+  /// first. Traded items are hidden, because they now belong to someone else.
   Future<List<InventoryItem>> fetchMyInventory() async {
     final userId = _requireUserId();
 
@@ -128,19 +124,47 @@ class ItemService {
         .from('items')
         .select(
       'id, title, description, item_condition, manufacture_year, post_id, '
-          'item_images(storage_key, position)',
+          'status, item_images(storage_key, position)',
     )
         .eq('owner_id', userId)
-        .eq('status', 'available')
+        .inFilter('status', ['available', 'in_trade'])
+        .isFilter('deleted_at', null)
         .order('created_at', ascending: false);
 
     final rows = List<Map<String, dynamic>>.from(response as List);
+    final itemIds = [for (final row in rows) row['id'] as String];
+
+    final tradeByItem = await _tradeIdsByItem(itemIds);
     final allPaths = [
       for (final row in rows) ...InventoryItem.photoPathsFrom(row),
     ];
     final urlByPath = await _signPaths(allPaths);
 
-    return [for (final row in rows) InventoryItem.fromRow(row, urlByPath)];
+    return [
+      for (final row in rows)
+        InventoryItem.fromRow(
+          row,
+          urlByPath,
+          tradeId: tradeByItem[row['id'] as String],
+        ),
+    ];
+  }
+
+  /// The open trade (status pending) that holds each item, by item id.
+  /// Items not in a trade are left out.
+  Future<Map<String, String>> _tradeIdsByItem(List<String> itemIds) async {
+    if (itemIds.isEmpty) return {};
+
+    final rows = await _client
+        .from('trade_items')
+        .select('item_id, trade_id, trades(status)')
+        .inFilter('item_id', itemIds);
+
+    return {
+      for (final row in List<Map<String, dynamic>>.from(rows as List))
+        if ((row['trades'] as Map<String, dynamic>?)?['status'] == 'pending')
+          row['item_id'] as String: row['trade_id'] as String,
+    };
   }
 
   /// Saves edits to the title, description, condition and year.
@@ -257,45 +281,29 @@ class ItemService {
     }
   }
 
-  /// Deletes an unposted item from the signed-in user's inventory. Its photo
-  /// rows are removed by the database cascade. Items that are in a post, or
-  /// that were ever part of an offer or trade, cannot be deleted. The database
-  /// enforces that rule, and this method reports it.
-  ///
-  /// Photo files are removed afterwards. If a file is still used elsewhere
-  /// (for example, a photo shared through a trade), the storage policy keeps
-  /// it, and that failure is ignored here.
-  Future<void> deleteItem({
-    required String itemId,
-    required List<String> photoPaths,
-  }) async {
-    final userId = _requireUserId();
+  /// Deletes an item through delete_item(). The database unposts it, cancels
+  /// what depends on it, and either deletes it or keeps it as history. Only
+  /// the photo files the database returns are removed here.
+  Future<void> deleteItem({required String itemId}) async {
+    _requireUserId();
 
+    final List<String> paths;
     try {
-      final rows = await _client
-          .from('items')
-          .delete()
-          .eq('id', itemId)
-          .eq('owner_id', userId)
-          .eq('status', 'available')
-          .isFilter('post_id', null)
-          .select('id');
-
-      // RLS matches nothing when the item is posted or has trade history.
-      if (rows.isEmpty) {
-        throw const ItemException(_cannotDeleteMessage);
-      }
+      final data = await _client.rpc(
+        'delete_item',
+        params: {'p_item_id': itemId},
+      );
+      paths = [for (final p in (data as List? ?? const [])) p as String];
     } on PostgrestException catch (e) {
-      // 23503: another row still refers to this item.
-      if (e.code == '23503') {
-        throw const ItemException(_cannotDeleteMessage);
-      }
-      rethrow;
+      final message = e.code == 'P0001' && e.message.isNotEmpty
+          ? e.message
+          : 'Could not delete the item. Please try again.';
+      throw ItemException(message);
     }
 
-    if (photoPaths.isNotEmpty) {
+    if (paths.isNotEmpty) {
       try {
-        await _client.storage.from(photoBucket).remove(photoPaths);
+        await _client.storage.from(photoBucket).remove(paths);
       } catch (_) {
         // The item is already gone. A leftover file is harmless.
       }

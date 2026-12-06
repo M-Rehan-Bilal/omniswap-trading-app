@@ -11,6 +11,7 @@ import 'add_item_screen.dart';
 import 'item_details_screen.dart';
 import 'post_details_screen.dart';
 import 'post_item_screen.dart';
+import 'trade_screen.dart';
 
 /// Room under the content, so the last row clears the bottom bar.
 const double _bottomClearance = 120;
@@ -35,7 +36,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   String? _bannerTitle;
   String? _bannerSubtitle;
 
-  int get _unpostedCount => _items.where((i) => !i.isPosted).length;
+  int get _unpostedCount => _items.where((i) => i.canPost).length;
 
   @override
   void initState() {
@@ -149,8 +150,26 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
   }
 
+  /// Opens the trade that holds this item. The inventory reloads on return,
+  /// because the trade may have changed the item.
+  Future<void> _openTrade(InventoryItem item) async {
+    final tradeId = item.tradeId;
+    if (tradeId == null) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => TradeScreen(tradeId: tradeId)),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _onCardTap(InventoryItem item) async {
     _clearBanner();
+
+    if (item.inTrade) {
+      await _openTrade(item);
+      return;
+    }
 
     if (!item.isPosted) {
       await _openDetails(item);

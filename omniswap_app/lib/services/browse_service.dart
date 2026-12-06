@@ -22,7 +22,7 @@ class BrowseService {
   static const int _signedUrlSeconds = 60 * 60;
 
   static const String _select = 'id, owner_id, accepts_outside_wants, '
-      'items(id, title, model_name, model_key, item_condition, '
+      'items(id, title, model_name, model_key, item_condition, status, '
       'item_images(position, storage_key)), '
       'wants(group_id, model_name, model_key)';
 

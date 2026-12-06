@@ -254,6 +254,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _showMessage('Choose an item you have.');
       return;
     }
+    if (item.hasLockedItem) {
+      _showMessage(
+        'An item in this post is in a trade right now. Try again once that trade ends.',
+      );
+      return;
+    }
     final wantKey = normalizeModelKey(want);
     if (want.isEmpty || wantKey.isEmpty) {
       _showMessage('Type the item you want.');

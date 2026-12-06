@@ -204,9 +204,8 @@ class ListingCard extends StatelessWidget {
   }
 }
 
-/// A listing card for one inventory item, used on My Inventory.
-/// The condition shows as a badge. Unposted items get a "Post item"
-/// button, and posted items get a "Posted" badge.
+/// A listing card for one inventory item, used on My Inventory. It shows the
+/// item's state. Items that can be posted get a "Post item" button.
 class ItemListingCard extends StatelessWidget {
   const ItemListingCard({
     super.key,
@@ -221,21 +220,27 @@ class ItemListingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final posted = item.isPosted;
+    final String? tag = item.inTrade
+        ? 'In trade'
+        : item.isPosted
+        ? 'Posted'
+        : null;
 
     return ListingFrame(
       title: item.title,
-      subtitle: posted ? 'In a post' : 'Not posted yet',
+      subtitle: item.stateLabel,
       imageUrl: item.coverUrl,
       icon: iconForModel(item.title),
       onTap: onTap,
       topLeft: StatusChip(label: item.condition.label),
-      topRight: posted
-          ? const StatusChip(label: 'Posted', tone: ChipTone.accent)
-          : null,
-      footer: posted
+      topRight: tag == null
           ? null
-          : SizedBox(
+          : StatusChip(
+        label: tag,
+        tone: item.inTrade ? ChipTone.accent : ChipTone.primary,
+      ),
+      footer: item.canPost
+          ? SizedBox(
         width: double.infinity,
         height: 34,
         child: ElevatedButton.icon(
@@ -248,7 +253,8 @@ class ItemListingCard extends StatelessWidget {
             textStyle: context.texts.labelMedium,
           ),
         ),
-      ),
+      )
+          : null,
     );
   }
 }

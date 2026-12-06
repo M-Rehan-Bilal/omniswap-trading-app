@@ -96,7 +96,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
         for (final id in widget.initialItemIds) {
           if (_selectedIds.length >= kMaxItemsPerPost) break;
           final item = _itemById(id);
-          if (item != null && !item.isPosted && !_selectedIds.contains(id)) {
+          if (item != null && item.canPost && !_selectedIds.contains(id)) {
             _selectedIds.add(id);
           }
         }
@@ -119,7 +119,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
     final items = await _itemService.fetchMyInventory();
     if (!mounted) return;
 
-    final postable = {for (final item in items) if (!item.isPosted) item.id};
+    final postable = {for (final item in items) if (item.canPost) item.id};
     final removed = _selectedIds.where((id) => !postable.contains(id)).length;
 
     setState(() {
