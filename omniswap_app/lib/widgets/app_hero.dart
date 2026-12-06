@@ -71,7 +71,10 @@ class AppHero extends StatelessWidget {
                     displayColor: onHero,
                   ),
                 ),
-                child: Padding(padding: padding, child: child),
+                child: Padding(
+                  padding: padding,
+                  child: SizedBox(width: double.infinity, child: child),
+                ),
               ),
             ),
           ],

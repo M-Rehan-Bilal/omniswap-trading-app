@@ -409,6 +409,11 @@ class _HomeScreenState extends State<HomeScreen> {
         // read as one block.
         backgroundColor: semantic.heroStart,
         foregroundColor: onHero,
+        // The theme's appBarTheme sets an icon colour (onSurface), which beats
+        // foregroundColor. In light mode that is dark ink on the navy header,
+        // so set the icon colour here too.
+        iconTheme: IconThemeData(color: onHero),
+        actionsIconTheme: IconThemeData(color: onHero),
         systemOverlayStyle: SystemUiOverlayStyle.light,
         title: Text(
           'OmniSwap',
@@ -690,7 +695,7 @@ class _HomeHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(greeting, style: texts.headlineMedium),
+          Text(greeting, style: texts.headlineMedium?.copyWith(color: onHero)),
           const SizedBox(height: AppSpacing.xs),
           Text(
             'What would you like to swap today?',

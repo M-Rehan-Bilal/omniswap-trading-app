@@ -39,10 +39,20 @@ class ListingFrame extends StatelessWidget {
     this.topLeft,
     this.topRight,
     this.footer,
+    this.note,
+    this.reserveNote = false,
   });
 
   final String title;
   final String subtitle;
+
+  /// Optional second line under the subtitle, such as "Also open to other
+  /// offers".
+  final String? note;
+
+  /// Keeps room for the [note] line when there is no note, so cards in the
+  /// same grid row keep photos of the same size.
+  final bool reserveNote;
 
   /// Signed URL of the photo, or null while loading or if none exists.
   final String? imageUrl;
@@ -70,6 +80,7 @@ class ListingFrame extends StatelessWidget {
     final left = topLeft;
     final right = topRight;
     final under = footer;
+    final noteText = note;
 
     return Container(
       width: width,
@@ -133,6 +144,17 @@ class ListingFrame extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: texts.bodySmall,
                       ),
+                      if (noteText != null || reserveNote) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          noteText ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: texts.labelMedium?.copyWith(
+                            color: colors.primary,
+                          ),
+                        ),
+                      ],
                       if (under != null) ...[
                         const SizedBox(height: AppSpacing.sm),
                         under,
@@ -200,6 +222,12 @@ class ListingCard extends StatelessWidget {
       topLeft: cycle == null
           ? null
           : StatusChip(label: '$cycle-way cycle', tone: ChipTone.accent),
+      // Wants are listed AND other offers are welcome. When nothing is
+      // listed, the subtitle already says "Open to any item".
+      note: post.wants.isNotEmpty && post.acceptsOutsideWants
+          ? 'Open to other offers'
+          : null,
+      reserveNote: true,
     );
   }
 }

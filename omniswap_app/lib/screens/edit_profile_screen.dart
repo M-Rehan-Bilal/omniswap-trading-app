@@ -365,8 +365,9 @@ class _HeroContent extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         Text(
           'Tap the photo to change it',
+          textAlign: TextAlign.center,
           style: context.texts.bodyMedium?.copyWith(
-            color: context.colors.onPrimary.withValues(alpha: 0.85),
+            color: context.semantic.onMedia.withValues(alpha: 0.85),
           ),
         ),
       ],
