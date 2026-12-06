@@ -6,7 +6,7 @@ import '../models/trade_summary.dart';
 import '../theme/theme.dart';
 import 'common/common.dart';
 
-/// The offers made on a post. Each card can expand to show its items.
+/// The offers on a post. Each card can expand to show its items.
 /// The owner reviews offers here, and other traders can compare them.
 class PostOffersSection extends StatelessWidget {
   const PostOffersSection({
@@ -99,7 +99,8 @@ class PostOffersSection extends StatelessWidget {
 }
 
 /// One offer: who made it, when, a row of photos, and an expandable list
-/// of its items. The owner and the offerer also get an action button.
+/// of its items. The owner and the offerer also get an action button, while
+/// the offer can still be acted on.
 class _OfferTile extends StatefulWidget {
   const _OfferTile({
     required this.offer,
@@ -120,6 +121,23 @@ class _OfferTile extends StatefulWidget {
 class _OfferTileState extends State<_OfferTile> {
   bool _expanded = false;
 
+  /// The status chip for the header row. Null when there is nothing to show.
+  Widget? _statusChip(PostOffer offer) {
+    if (!offer.isPending) {
+      return const StatusChip(label: 'In trade', tone: ChipTone.accent);
+    }
+    if (offer.isBlocked) {
+      return const StatusChip(
+        label: 'Items in a trade',
+        icon: Icons.lock_outline_rounded,
+      );
+    }
+    if (offer.isMine) {
+      return const StatusChip(label: 'Your offer', tone: ChipTone.primary);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final offer = widget.offer;
@@ -127,7 +145,8 @@ class _OfferTileState extends State<_OfferTile> {
     final rating = offerer.rating;
     final texts = context.texts;
     final colors = context.colors;
-    final canManage = widget.isOwner || offer.isMine;
+    final canManage = offer.isPending && (widget.isOwner || offer.isMine);
+    final chip = _statusChip(offer);
 
     return AppCard(
       highlighted: offer.isMine,
@@ -177,9 +196,9 @@ class _OfferTileState extends State<_OfferTile> {
                   ],
                 ),
               ),
-              if (offer.isMine) ...[
+              if (chip != null) ...[
                 const SizedBox(width: AppSpacing.sm),
-                const StatusChip(label: 'Your offer', tone: ChipTone.primary),
+                chip,
               ],
             ],
           ),
@@ -245,6 +264,29 @@ class _OfferTileState extends State<_OfferTile> {
             )
                 : const SizedBox.shrink(),
           ),
+
+          // Explains a blocked offer, so the owner knows why Accept is off.
+          if (offer.isPending && offer.isBlocked) ...[
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lock_outline_rounded,
+                    size: 14, color: colors.onSurfaceVariant),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    widget.isOwner
+                        ? 'One of these items, or an item in your post, is in '
+                        'a trade. You can accept this offer once it ends.'
+                        : 'The items are in a trade right now. The owner can '
+                        'accept this offer once it ends.',
+                    style: texts.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
 
           if (canManage) ...[
             const SizedBox(height: AppSpacing.md),

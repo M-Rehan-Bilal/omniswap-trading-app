@@ -194,10 +194,12 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
             const ThemeToggleButton(),
           ],
           bottom: TabBar(
+            labelPadding:
+            const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
             tabs: [
-              Tab(text: 'Sent (${sent.length})'),
-              Tab(text: 'Received (${received.length})'),
-              Tab(text: 'Trades (${trades.length})'),
+              _CountTab(label: 'Sent', count: sent.length),
+              _CountTab(label: 'Received', count: received.length),
+              _CountTab(label: 'Trades', count: trades.length),
             ],
           ),
         ),
@@ -344,7 +346,7 @@ class _OfferCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              OfferStatusChip(offer.status),
+              OfferStatusChip(offer.status, blocked: offer.isBlocked),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -702,6 +704,25 @@ class _StatusNote extends StatelessWidget {
             child: Text(text, style: context.texts.bodySmall),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A tab that shows "Label (count)" on one line. If the text is wider than
+/// the tab, it shrinks slightly instead of being cut off.
+class _CountTab extends StatelessWidget {
+  const _CountTab({required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tab(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text('$label ($count)', maxLines: 1),
       ),
     );
   }

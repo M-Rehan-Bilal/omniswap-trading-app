@@ -93,16 +93,19 @@ class OffersService {
 
     final itemIds = <String>{};
     final userIds = <String>{};
+    final postIds = <String>{};
     for (final row in rows) {
       itemIds.addAll(_itemIdsOf(row['offer_items']));
       itemIds.addAll(_itemIdsOf(row['offer_post_items']));
       userIds.add(row['offerer_id'] == me
           ? row['target_owner_id'] as String
           : row['offerer_id'] as String);
+      postIds.add(row['target_post_id'] as String);
     }
 
     final items = await _fetchItems(itemIds);
     final names = await _fetchNames(userIds);
+    final lockedPosts = await _fetchPostsWithLockedItems(postIds);
 
     final paths = <String>{
       for (final i in items.values)
@@ -134,19 +137,30 @@ class OffersService {
       final otherId = isSent
           ? row['target_owner_id'] as String
           : row['offerer_id'] as String;
+      final postId = row['target_post_id'] as String;
+      final status = OfferStatus.fromDb(row['status'] as String);
+      final offered = resolve(row['offer_items']);
+
+      // A pending offer is blocked while one of its items is in a trade, or
+      // the post it was made to holds an item in a trade. Same rule as the
+      // database's accept_offer, so the Accept button can be disabled.
+      final isBlocked = status == OfferStatus.pending &&
+          (offered.any((raw) => !raw.available) ||
+              lockedPosts.contains(postId));
 
       summaries.add(OfferSummary(
         id: row['id'] as String,
-        postId: row['target_post_id'] as String,
-        status: OfferStatus.fromDb(row['status'] as String),
+        postId: postId,
+        status: status,
         createdAt: DateTime.parse(row['created_at'] as String),
         isSent: isSent,
         otherUserId: otherId,
         otherName: names[otherId] ?? 'Unknown user',
-        offered: [for (final raw in resolve(row['offer_items'])) entry(raw)],
+        offered: [for (final raw in offered) entry(raw)],
         postItems: [
           for (final raw in resolve(row['offer_post_items'])) entry(raw),
         ],
+        isBlocked: isBlocked,
       ));
     }
     return summaries;
@@ -166,16 +180,36 @@ class OffersService {
     if (ids.isEmpty) return {};
     final rows = await _client
         .from('items')
-        .select('id, title, item_condition, item_images(position, storage_key)')
+        .select(
+      'id, title, item_condition, status, deleted_at, '
+          'item_images(position, storage_key)',
+    )
         .inFilter('id', ids.toList());
 
     return {
       for (final row in rows)
         row['id'] as String: _RawItem(
-          row['title'] as String,
-          _cover(row),
-          _conditionLabel(row['item_condition']),
+          title: row['title'] as String,
+          coverPath: _cover(row),
+          conditionLabel: _conditionLabel(row['item_condition']),
+          available: row['status'] == 'available' && row['deleted_at'] == null,
         ),
+    };
+  }
+
+  /// Posts that hold at least one item in a trade. A post in this set cannot
+  /// accept an offer until that trade ends.
+  Future<Set<String>> _fetchPostsWithLockedItems(Set<String> postIds) async {
+    if (postIds.isEmpty) return {};
+    final rows = await _client
+        .from('items')
+        .select('post_id')
+        .inFilter('post_id', postIds.toList())
+        .neq('status', 'available');
+
+    return {
+      for (final row in rows)
+        if (row['post_id'] != null) row['post_id'] as String,
     };
   }
 
@@ -221,9 +255,17 @@ class OffersService {
 }
 
 class _RawItem {
-  const _RawItem(this.title, this.coverPath, this.conditionLabel);
+  const _RawItem({
+    required this.title,
+    required this.coverPath,
+    required this.conditionLabel,
+    required this.available,
+  });
 
   final String title;
   final String? coverPath;
   final String? conditionLabel;
+
+  /// True when the item is free to trade: available and not deleted.
+  final bool available;
 }

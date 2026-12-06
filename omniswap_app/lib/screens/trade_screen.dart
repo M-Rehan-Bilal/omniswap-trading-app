@@ -262,8 +262,9 @@ class _TradeScreenState extends State<TradeScreen> {
     if (done) await _load();
   }
 
-  /// Opens the verify screen for the items I receive. Reloads when it closes,
-  /// which may open the rating prompt if this verification ended the trade.
+  /// Opens the verify screen for the items I receive. It shows my own code,
+  /// and asks for the other person's. Reloads when it closes, which may open
+  /// the rating prompt if this verification ended the trade.
   Future<void> _openVerify(_TradeData data) async {
     final incoming = data.incoming;
     if (incoming.isEmpty) return;
@@ -276,6 +277,7 @@ class _TradeScreenState extends State<TradeScreen> {
           itemTitles: [for (final e in incoming) e.item.title],
           itemPhotoUrl: incoming.first.item.coverUrl,
           fromName: data.nameOf(data.giverId),
+          myCode: data.code,
         ),
       ),
     );
@@ -339,18 +341,24 @@ class _TradeScreenState extends State<TradeScreen> {
             const SizedBox(height: AppSpacing.lg),
             _CodeCard(code: data.code),
           ],
+
+          // Who I trade with comes first, so their contact is the first thing
+          // to see.
           const SizedBox(height: AppSpacing.lg),
-          _buildExchange(data),
-          if (data.isCycle) ...[
-            const SizedBox(height: AppSpacing.lg),
-            _ChainCard(data: data),
-          ],
-          const SizedBox(height: AppSpacing.xl),
           for (final id in data.partnerIds) ...[
             _personCard(data, id, _partnerRole(data, id)),
             const SizedBox(height: AppSpacing.lg),
           ],
+
+          // The exchange follows the people.
+          _buildExchange(data),
+
+          if (data.isCycle) ...[
+            const SizedBox(height: AppSpacing.lg),
+            _ChainCard(data: data),
+          ],
           if (data.othersInChain.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
             _OthersSection(
               title: 'Others in this chain (${data.othersInChain.length})',
               children: [
@@ -358,7 +366,6 @@ class _TradeScreenState extends State<TradeScreen> {
                   _personCard(data, id, 'In this chain'),
               ],
             ),
-            const SizedBox(height: AppSpacing.lg),
           ],
           if (data.isPending) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -407,12 +414,20 @@ class _TradeScreenState extends State<TradeScreen> {
       );
     }
 
+    // Not verified yet: the action is to meet and verify.
     if (data.canVerify) {
       return _BottomBar(
         child: ElevatedButton(
           onPressed: _busy ? null : () => _openVerify(data),
           child: const Text('Meet and verify'),
         ),
+      );
+    }
+
+    // I have verified. The button is replaced by a status panel.
+    if (data.isPending && data.iVerified) {
+      return _BottomBar(
+        child: _VerifiedWaitingPanel(waitingFor: data.waitingNames),
       );
     }
 
@@ -493,16 +508,18 @@ class _TradeScreenState extends State<TradeScreen> {
 
     // Pending.
     final due = data.verifyBy;
-    final dueText = due == null ? '' : 'Verify by ${shortDate(due)}. ';
 
     if (data.iVerified) {
-      final waiting = data.people.where((p) => !p.verified).length;
       return InfoBanner(
-        icon: Icons.hourglass_bottom_rounded,
-        message: '${dueText}You verified your items. Waiting for $waiting '
-            '${waiting == 1 ? 'person' : 'people'} to verify.',
+        icon: Icons.schedule_rounded,
+        message: due == null
+            ? 'Your items are verified.'
+            : 'Verify by ${shortDate(due)}. The trade completes once '
+            'everyone has verified.',
       );
     }
+
+    final dueText = due == null ? '' : 'Verify by ${shortDate(due)}. ';
     return InfoBanner(
       icon: Icons.qr_code_2_rounded,
       message: '${dueText}Meet up, check the items, then enter the code of the '
@@ -751,6 +768,71 @@ Widget _progressChip(_TradeData data, TradeParticipant? person) {
   return const SizedBox.shrink();
 }
 
+/// Shown in place of the verify button after I verify. It says what I did
+/// and who is still to verify.
+class _VerifiedWaitingPanel extends StatelessWidget {
+  const _VerifiedWaitingPanel({required this.waitingFor});
+
+  final List<String> waitingFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.semantic;
+    final colors = context.colors;
+    final texts = context.texts;
+    final who = _joinNames(waitingFor);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: semantic.successContainer,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: colors.surface,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.check_rounded, size: 22, color: semantic.success),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'You verified your items',
+                  style: texts.titleSmall?.copyWith(color: semantic.success),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  who.isEmpty
+                      ? 'The trade completes once everyone has verified.'
+                      : 'Waiting for $who to verify.',
+                  style: texts.bodySmall?.copyWith(color: colors.onSurface),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Ali", "Ali and Sara", or "Ali, Sara and Omar".
+String _joinNames(List<String> names) {
+  if (names.isEmpty) return '';
+  if (names.length == 1) return names.first;
+  return '${names.take(names.length - 1).join(', ')} and ${names.last}';
+}
+
 /// A collapsible section, used for the people who are not my direct partners.
 class _OthersSection extends StatefulWidget {
   const _OthersSection({required this.title, required this.children});
@@ -944,8 +1026,15 @@ class _TradeData {
     ];
   }
 
-  /// I can verify while pending, if I still have items to receive.
+  /// I can verify while pending, if I still have items to receive and have
+  /// not verified yet.
   bool get canVerify => isPending && !iVerified && incoming.isNotEmpty;
+
+  /// The other people who have not verified yet, by name.
+  List<String> get waitingNames => [
+    for (final p in people)
+      if (p.userId != myId && !p.verified) p.name,
+  ];
 
   TradeParticipant? participant(String? id) {
     if (id == null) return null;

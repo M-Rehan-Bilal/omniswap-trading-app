@@ -5,8 +5,12 @@ import '../services/trade_action_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 
-/// Where I check the items I receive and enter the trade code of the person
-/// giving them to me. In a cycle that is the previous person in the ring.
+/// Where both trade codes are checked, on one screen.
+///
+/// The top card shows my own code, so the other person can read it from my
+/// phone. Below it I type the code of the person giving me items. Then I
+/// confirm that the items match, and the verification is recorded.
+///
 /// Pops with true once the trade changed (verified or cancelled).
 class VerifyItemScreen extends StatefulWidget {
   const VerifyItemScreen({
@@ -15,6 +19,7 @@ class VerifyItemScreen extends StatefulWidget {
     required this.itemTitles,
     required this.itemPhotoUrl,
     required this.fromName,
+    required this.myCode,
   });
 
   final String tradeId;
@@ -26,34 +31,50 @@ class VerifyItemScreen extends StatefulWidget {
   /// The person who gives me the items.
   final String fromName;
 
+  /// My own code, shown here so the other person can read it from this screen.
+  final String myCode;
+
   @override
   State<VerifyItemScreen> createState() => _VerifyItemScreenState();
 }
 
 class _VerifyItemScreenState extends State<VerifyItemScreen> {
+  static const int _codeLength = 6;
+
   final TradeActionService _service = TradeActionService();
   final TextEditingController _codeController = TextEditingController();
+  final FocusNode _codeFocus = FocusNode();
 
-  bool _matchesDescription = false;
-  bool _matchesCondition = false;
+  bool _accepted = false;
   bool _busy = false;
 
+  /// The typed code in upper case.
   String get _code => _codeController.text.toUpperCase();
 
-  bool get _canComplete =>
-      !_busy && _code.length == 6 && _matchesDescription && _matchesCondition;
+  bool get _codeReady => _code.length == _codeLength;
+
+  bool get _canComplete => !_busy && _codeReady && _accepted;
+
+  String get _hint => _codeReady
+      ? 'Accept the items to continue.'
+      : "Type ${widget.fromName}'s code to continue.";
 
   @override
   void initState() {
     super.initState();
-    // Rebuild on every keystroke so the boxes and the button stay in sync.
-    _codeController.addListener(() => setState(() {}));
+    _codeController.addListener(_refresh);
+    _codeFocus.addListener(_refresh);
   }
 
   @override
   void dispose() {
     _codeController.dispose();
+    _codeFocus.dispose();
     super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   void _showMessage(String text) {
@@ -61,8 +82,8 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     showAppMessage(context, text);
   }
 
-  /// Sends the code to the database. The database checks it against the
-  /// giver's code, and completes the trade once everyone has verified.
+  /// Sends the typed code to the database. The database checks it against
+  /// the giver's code. The trade completes only when everyone has verified.
   Future<void> _completeTrade() async {
     if (!_canComplete) return;
     setState(() => _busy = true);
@@ -70,9 +91,13 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     final navigator = Navigator.of(context);
     try {
       await _service.verifyReceipt(tradeId: widget.tradeId, code: _code);
-      navigator.pop(true); // Trade screen reloads
+      navigator.pop(true); // The trade screen reloads.
     } on TradeActionException catch (e) {
+      if (!mounted) return;
       _showMessage(e.message);
+      // Clear a wrong or rejected code, so the user can type it again.
+      _codeController.clear();
+      _codeFocus.requestFocus();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -92,7 +117,7 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     final navigator = Navigator.of(context);
     try {
       await _service.cancelTrade(tradeId: widget.tradeId, reason: reason);
-      navigator.pop(true); // Trade screen reloads
+      navigator.pop(true); // The trade screen reloads.
     } on TradeActionException catch (e) {
       _showMessage(e.message);
     } finally {
@@ -103,109 +128,146 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final texts = context.texts;
+    final name = widget.fromName;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Verify item')),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          _ReceivingCard(
-            titles: widget.itemTitles,
-            fromName: widget.fromName,
-            photoUrl: widget.itemPhotoUrl,
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          FieldLabel("${widget.fromName}'s trade code"),
-          const SizedBox(height: AppSpacing.md),
-          _buildCodeInput(),
-          const SizedBox(height: AppSpacing.xl),
-          const SectionLabel('Check what you received'),
-          const SizedBox(height: AppSpacing.sm),
-          AppCard(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            child: Column(
-              children: [
-                CheckboxListTile(
-                  value: _matchesDescription,
-                  onChanged: _busy
-                      ? null
-                      : (value) =>
-                      setState(() => _matchesDescription = value ?? false),
-                  title: const Text('Matches the description'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-                const Divider(height: 1),
-                CheckboxListTile(
-                  value: _matchesCondition,
-                  onChanged: _busy
-                      ? null
-                      : (value) =>
-                      setState(() => _matchesCondition = value ?? false),
-                  title: const Text('Matches the condition'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Center(
-            child: TextButton(
-              onPressed: _busy ? null : _rejectAndCancel,
-              style: TextButton.styleFrom(foregroundColor: colors.error),
-              child: const Text('Reject and cancel trade'),
-            ),
-          ),
-          Center(
-            child: Text(
-              'A reason is required',
-              style: context.texts.bodySmall,
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: _buildCompleteBar(),
-    );
-  }
-
-  /// Six boxes that show the typed code. One transparent text field sits on
-  /// top, so tapping the boxes opens the keyboard.
-  Widget _buildCodeInput() {
-    final code = _code;
-
-    return Stack(
-      children: [
-        IgnorePointer(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return PopScope(
+      // Do not leave while the trade is being verified or cancelled.
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Verify items')),
+        body: SafeArea(
+          bottom: false,
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
-              for (var i = 0; i < 6; i++)
-                CodeBox(char: i < code.length ? code[i] : ''),
+              _ReceivingCard(
+                titles: widget.itemTitles,
+                fromName: name,
+                photoUrl: widget.itemPhotoUrl,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              // 1. My code, for the other person to read.
+              const SectionLabel('Your code'),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _slotRow(widget.myCode, filled: true, showCursor: false),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      'Show this code to $name. They type it to confirm '
+                          'they received your items.',
+                      textAlign: TextAlign.center,
+                      style: texts.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              // 2. Their code, typed here.
+              SectionLabel("$name's code"),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildCodeEntry(),
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      'Ask $name for their code, then type it here.',
+                      textAlign: TextAlign.center,
+                      style: texts.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+
+              // 3. One confirmation.
+              const SectionLabel('Check the items'),
+              const SizedBox(height: AppSpacing.sm),
+              AppCard(
+                highlighted: _accepted,
+                padding: EdgeInsets.zero,
+                child: CheckboxListTile(
+                  value: _accepted,
+                  onChanged: _busy
+                      ? null
+                      : (value) => setState(() => _accepted = value ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: colors.primary,
+                  checkColor: colors.onPrimary,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.xs,
+                  ),
+                  title: Text(
+                    'I have checked the items and accept them',
+                    style: texts.titleSmall,
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: Text(
+                      'They match the description and condition agreed '
+                          'in this trade.',
+                      style: texts.bodySmall,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: AppSpacing.xxl),
+              Center(
+                child: TextButton(
+                  onPressed: _busy ? null : _rejectAndCancel,
+                  style: TextButton.styleFrom(foregroundColor: colors.error),
+                  child: const Text('Reject and cancel trade'),
+                ),
+              ),
             ],
           ),
         ),
+        bottomNavigationBar: _buildBottomBar(),
+      ),
+    );
+  }
+
+  /// Six boxes. A transparent text field sits on top, so tapping the boxes
+  /// opens the keyboard. The box where the next character goes is highlighted.
+  Widget _buildCodeEntry() {
+    return Stack(
+      children: [
+        _slotRow(_code, filled: false, showCursor: true),
         Positioned.fill(
           child: TextField(
             controller: _codeController,
+            focusNode: _codeFocus,
             enabled: !_busy,
             textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.done,
+            autocorrect: false,
+            enableSuggestions: false,
+            showCursor: false,
+            onSubmitted: (_) => _codeFocus.unfocus(),
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
-              LengthLimitingTextInputFormatter(6),
+              LengthLimitingTextInputFormatter(_codeLength),
             ],
-            // Hide the typed text and caret, because the boxes show the code.
             style: const TextStyle(color: Colors.transparent),
-            cursorColor: Colors.transparent,
-            // The theme fills inputs white. Turn that off and remove the
-            // borders, so the code boxes underneath stay visible.
             decoration: const InputDecoration(
               filled: false,
+              isCollapsed: true,
+              contentPadding: EdgeInsets.zero,
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               disabledBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
+              errorBorder: InputBorder.none,
+              focusedErrorBorder: InputBorder.none,
             ),
           ),
         ),
@@ -213,9 +275,41 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     );
   }
 
-  /// The pinned "Complete trade" button, with a hint until it can be used.
-  Widget _buildCompleteBar() {
+  /// One row of six boxes showing [code]. [filled] gives every box the
+  /// "own code" look. [showCursor] highlights the next empty box while
+  /// the entry field has focus.
+  Widget _slotRow(
+      String code, {
+        required bool filled,
+        required bool showCursor,
+      }) {
+    final cursorAt = showCursor &&
+        _codeFocus.hasFocus &&
+        code.length < _codeLength
+        ? code.length
+        : -1;
+
+    return Row(
+      children: [
+        for (var i = 0; i < _codeLength; i++) ...[
+          if (i > 0) const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: _Slot(
+              char: i < code.length ? code[i] : '',
+              filled: filled || i < code.length,
+              highlighted: i == cursorAt,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// The button is enabled only when the code is complete and the items are
+  /// accepted. Until then, a short hint says what is missing.
+  Widget _buildBottomBar() {
     final colors = context.colors;
+    final texts = context.texts;
     final ready = _canComplete;
 
     return DecoratedBox(
@@ -237,9 +331,9 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
             children: [
               if (!ready && !_busy) ...[
                 Text(
-                  'Enter the code and tick both checks to continue.',
+                  _hint,
                   textAlign: TextAlign.center,
-                  style: context.texts.bodySmall,
+                  style: texts.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.sm),
               ],
@@ -258,6 +352,50 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Widgets
+// -----------------------------------------------------------------------------
+
+/// One character box. A filled box uses the primary tint, and a highlighted
+/// box has a stronger border, which marks where the next character goes.
+class _Slot extends StatelessWidget {
+  const _Slot({
+    required this.char,
+    required this.filled,
+    required this.highlighted,
+  });
+
+  final String char;
+  final bool filled;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final texts = context.texts;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      height: 56,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: filled ? colors.primaryContainer : colors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: highlighted ? colors.primary : colors.outlineVariant,
+          width: highlighted ? 2 : 1,
+        ),
+      ),
+      child: Text(
+        char.toUpperCase(),
+        style: texts.titleLarge?.copyWith(
+          color: filled ? colors.primary : colors.onSurface,
         ),
       ),
     );

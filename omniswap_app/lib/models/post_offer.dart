@@ -16,7 +16,8 @@ class PostOfferer {
   final double? rating;
 }
 
-/// One pending offer on a post, as shown on the product page.
+/// One offer on a post, as shown on the product page. It is either pending,
+/// or accepted while its trade is in progress.
 class PostOffer {
   const PostOffer({
     required this.id,
@@ -25,6 +26,8 @@ class PostOffer {
     required this.isMine,
     required this.offerer,
     required this.items,
+    this.status = OfferStatus.pending,
+    this.isBlocked = false,
   });
 
   final String id;
@@ -39,6 +42,19 @@ class PostOffer {
   /// The items the offerer gives, with photos.
   final List<PostDetailItem> items;
 
+  /// pending, or accepted (its trade is in progress).
+  final OfferStatus status;
+
+  /// True for a pending offer that cannot be accepted yet, because one of its
+  /// items, or an item in the post, is in a trade.
+  final bool isBlocked;
+
+  /// True while the offer can still be accepted, declined or cancelled.
+  bool get isPending => status == OfferStatus.pending;
+
+  /// True when the owner can accept this offer right now.
+  bool get canAccept => isPending && !isBlocked;
+
   int get itemCount => items.length;
 
   String get itemsLabel => items.map((i) => i.title).join(' + ');
@@ -49,13 +65,14 @@ class PostOffer {
     return OfferSummary(
       id: id,
       postId: post.postId,
-      status: OfferStatus.pending,
+      status: status,
       createdAt: createdAt,
       isSent: isMine,
       otherUserId: isMine ? post.ownerId : offererId,
       otherName: isMine ? post.owner.name : offerer.name,
       offered: [for (final item in items) _entryOf(item)],
       postItems: [for (final item in post.items) _entryOf(item)],
+      isBlocked: isBlocked,
     );
   }
 

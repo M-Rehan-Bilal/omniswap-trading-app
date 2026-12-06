@@ -19,11 +19,25 @@ class PostDetailsService {
       'item_images(position, storage_key)), '
       'wants(group_id, model_name, model_key)';
 
+  static const String _itemSelect =
+      'id, title, description, item_condition, manufacture_year, status, '
+      'item_images(position, storage_key)';
+
   String? get currentUserId => _client.auth.currentUser?.id;
 
   /// Loads one active post with all its items, photos, wanted entries and
   /// owner. Returns null if the post does not exist or is no longer active.
+  ///
+  /// An id starting with [PostListing.inventoryLegPrefix] is one of the
+  /// signed-in user's own unposted items, used as a trade leg. It is loaded
+  /// from inventory instead.
   Future<PostDetails?> fetchPost(String postId) async {
+    if (postId.startsWith(PostListing.inventoryLegPrefix)) {
+      return _fetchInventoryLeg(
+        postId.substring(PostListing.inventoryLegPrefix.length),
+      );
+    }
+
     final row = await _client
         .from('posts')
         .select(_postSelect)
@@ -78,6 +92,50 @@ class PostDetailsService {
       items: items,
       wants: [for (final bundle in bundles) bundle.label],
       wantGroups: [for (final bundle in bundles) bundle.names],
+    );
+  }
+
+  /// One unposted inventory item of the signed-in user, shown as a trade leg.
+  /// It has no wants, and it has no contact number because it is the user's own.
+  Future<PostDetails?> _fetchInventoryLeg(String itemId) async {
+    final me = currentUserId;
+    if (me == null) return null;
+
+    final row = await _client
+        .from('items')
+        .select(_itemSelect)
+        .eq('id', itemId)
+        .eq('owner_id', me)
+        .isFilter('post_id', null)
+        .eq('status', 'available')
+        .isFilter('deleted_at', null)
+        .maybeSingle();
+    if (row == null) return null;
+
+    final item = await _toItem(row);
+
+    final ownerRow = await _client
+        .from('public_profiles')
+        .select('display_name, avatar_url, rating, country, area, city')
+        .eq('id', me)
+        .single();
+
+    return PostDetails(
+      postId: '${PostListing.inventoryLegPrefix}$itemId',
+      ownerId: me,
+      owner: PostOwner(
+        name: ownerRow['display_name'] as String,
+        avatarUrl: ownerRow['avatar_url'] as String?,
+        rating: (ownerRow['rating'] as num).toDouble(),
+        country: ownerRow['country'] as String,
+        area: ownerRow['area'] as String,
+        city: ownerRow['city'] as String,
+        phone: null,
+      ),
+      acceptsOutsideWants: false,
+      items: [item],
+      wants: const [],
+      wantGroups: const [],
     );
   }
 

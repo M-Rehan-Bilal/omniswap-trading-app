@@ -7,11 +7,6 @@ import '../widgets/common/common.dart';
 
 /// First screen for a signed-out user. Google sign-in only. The profile
 /// form comes next, in ProfileSetupScreen, after the session exists.
-///
-/// Layout: the hero with the logo, a short "how it works" list, and the
-/// sign-in button pinned at the bottom. Because the button sits in the
-/// Scaffold's bottom bar, snack bars (for example "You have been logged
-/// out") appear above it instead of covering it.
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
 
@@ -64,8 +59,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Swap what you have for what you need',
-                      style: texts.headlineSmall),
+                  Text(
+                    'Swap what you have for what you need',
+                    style: texts.headlineSmall,
+                  ),
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Trade with people near you. No cash needed.',
@@ -76,21 +73,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   const _Step(
                     icon: Icons.add_a_photo_outlined,
                     title: 'Post your item',
-                    subtitle: 'Add photos and say what you want in return.',
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   const _Step(
                     icon: Icons.swap_horiz_rounded,
                     title: 'Get matched',
-                    subtitle:
-                    'We find direct swaps and chains of up to 5 people.',
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   const _Step(
                     icon: Icons.verified_user_outlined,
                     title: 'Meet and verify',
-                    subtitle:
-                    'Check the item, then confirm with a 6-character code.',
                   ),
                 ],
               ),
@@ -98,7 +90,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: _SignInBar(busy: _busy, onPressed: _continueWithGoogle),
+      bottomNavigationBar: _SignInBar(
+        busy: _busy,
+        onPressed: _continueWithGoogle,
+      ),
     );
   }
 }
@@ -150,25 +145,18 @@ class _Brand extends StatelessWidget {
   }
 }
 
-/// One line of the "how it works" list.
+/// One step of the "how it works" list: an icon and a short title.
 class _Step extends StatelessWidget {
-  const _Step({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
+  const _Step({required this.icon, required this.title});
 
   final IconData icon;
   final String title;
-  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final texts = context.texts;
 
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           width: 44,
@@ -181,21 +169,14 @@ class _Step extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.md),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: texts.titleSmall),
-              const SizedBox(height: 2),
-              Text(subtitle, style: texts.bodySmall),
-            ],
-          ),
+          child: Text(title, style: context.texts.titleMedium),
         ),
       ],
     );
   }
 }
 
-/// The pinned sign-in button and the privacy note.
+/// The pinned sign-in button.
 class _SignInBar extends StatelessWidget {
   const _SignInBar({required this.busy, required this.onPressed});
 
@@ -220,31 +201,19 @@ class _SignInBar extends StatelessWidget {
             AppSpacing.xl,
             AppSpacing.md,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ElevatedButton.icon(
-                onPressed: busy ? null : onPressed,
-                icon: busy
-                    ? SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: colors.onSurfaceVariant,
-                  ),
-                )
-                    : const Icon(Icons.g_mobiledata_rounded, size: 30),
-                label: Text(busy ? 'Opening Google...' : 'Continue with Google'),
+          child: ElevatedButton.icon(
+            onPressed: busy ? null : onPressed,
+            icon: busy
+                ? SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: colors.onSurfaceVariant,
               ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'We use your name and photo to start your profile. '
-                    'Next, you add your location and WhatsApp number.',
-                textAlign: TextAlign.center,
-                style: context.texts.bodySmall,
-              ),
-            ],
+            )
+                : const Icon(Icons.g_mobiledata_rounded, size: 30),
+            label: Text(busy ? 'Opening Google...' : 'Continue with Google'),
           ),
         ),
       ),

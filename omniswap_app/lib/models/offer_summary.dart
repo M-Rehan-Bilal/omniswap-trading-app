@@ -44,6 +44,7 @@ class OfferSummary {
     required this.otherName,
     required this.offered,
     required this.postItems,
+    this.isBlocked = false,
   });
 
   final String id;
@@ -65,8 +66,16 @@ class OfferSummary {
   /// Empty if the post was removed and can no longer be read.
   final List<OfferEntry> postItems;
 
+  /// True for a pending offer that cannot be accepted yet, because one of
+  /// its items, or an item in the post, is in a trade. The offer stays
+  /// pending, and it becomes acceptable again when that trade ends.
+  final bool isBlocked;
+
   bool get isPending => status == OfferStatus.pending;
   bool get postAvailable => postItems.isNotEmpty;
+
+  /// True when the owner can accept this offer right now.
+  bool get canAccept => isPending && !isBlocked;
 
   String get offeredTitle => offered.map((e) => e.title).join(' + ');
 

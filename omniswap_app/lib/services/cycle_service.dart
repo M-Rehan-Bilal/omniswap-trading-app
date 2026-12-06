@@ -31,11 +31,13 @@ class CycleService {
 
   /// Proposes a cycle and returns the trade id.
   ///
-  /// [ring] must start with one of the signed-in user's own posts. The ring
-  /// closes back to the first post automatically.
+  /// [ring] starts with the signed-in user's own starting point, which is
+  /// either one of their posts or one of their unposted inventory items
+  /// (PostListing.isInventoryOnly). The ring closes back to the first leg.
+  ///
   /// [fromSearch] is true for Find Trade cycles (TradeMatch.fromSearch).
   /// [wantedKey] is the normalised searched item. Required when fromSearch
-  /// is true, because propose_cycle checks that the last post holds it.
+  /// is true, because the database checks that the last post holds it.
   Future<String> proposeCycle({
     required List<PostListing> ring,
     required bool fromSearch,
@@ -44,11 +46,19 @@ class CycleService {
     if (ring.length < kMinCycleLength || ring.length > kMaxCycleLength) {
       throw CycleException(
         'A trade cycle needs between $kMinCycleLength and '
-            '$kMaxCycleLength posts.',
+            '$kMaxCycleLength people.',
       );
     }
-    if (ring.first.ownerId != currentUserId) {
-      throw const CycleException('A cycle must start with your own post.');
+
+    final start = ring.first;
+    if (start.ownerId != currentUserId) {
+      throw const CycleException('A cycle must start with your own post or item.');
+    }
+    if (start.isInventoryOnly && !fromSearch) {
+      // An unposted item has no wants. Only Find Trade can close the cycle.
+      throw const CycleException(
+        'Search for the item you want first, so the trade can close.',
+      );
     }
     if (fromSearch && (wantedKey == null || wantedKey.isEmpty)) {
       throw const CycleException(
@@ -56,11 +66,20 @@ class CycleService {
       );
     }
 
+    final isInventoryStart = start.isInventoryOnly;
+
+    // A post start is listed in p_post_ids. An inventory start is passed as
+    // p_start_item_id, and only the other legs are listed in p_post_ids.
+    final postIds = [
+      for (final leg in ring.skip(isInventoryStart ? 1 : 0)) leg.postId,
+    ];
+
     try {
       final tradeId = await _client.rpc('propose_cycle', params: {
-        'p_post_ids': [for (final post in ring) post.postId],
+        'p_post_ids': postIds,
         'p_search_closing': fromSearch,
         'p_wanted_key': fromSearch ? wantedKey : null,
+        'p_start_item_id': isInventoryStart ? start.inventoryItemId : null,
       });
       return tradeId as String;
     } on PostgrestException catch (e) {

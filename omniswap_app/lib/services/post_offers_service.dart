@@ -1,10 +1,11 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/item_condition.dart';
+import '../models/offer_summary.dart';
 import '../models/post_details.dart';
 import '../models/post_offer.dart';
 
-/// Reads every pending offer on a post through get_post_offers().
+/// Reads every offer on a post through get_post_offers().
 class PostOffersService {
   PostOffersService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
@@ -14,7 +15,8 @@ class PostOffersService {
   static const String _imageBucket = 'item-images';
   static const int _signedUrlSeconds = 60 * 60;
 
-  /// Pending offers on [postId], newest first.
+  /// Pending offers, and accepted offers whose trade is in progress.
+  /// Newest first.
   Future<List<PostOffer>> fetchOffersForPost(String postId) async {
     final raw = await _client.rpc(
       'get_post_offers',
@@ -42,6 +44,8 @@ class PostOffersService {
       offererId: row['offerer_id'] as String,
       createdAt: DateTime.parse(row['created_at'] as String),
       isMine: row['is_mine'] as bool? ?? false,
+      status: OfferStatus.fromDb(row['status'] as String? ?? 'pending'),
+      isBlocked: row['is_blocked'] as bool? ?? false,
       offerer: PostOfferer(
         name: offerer['name'] as String? ?? 'Trader',
         avatarUrl: offerer['avatar_url'] as String?,

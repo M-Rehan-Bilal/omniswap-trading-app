@@ -125,13 +125,16 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
   /// Opens one item's full page. Previous and Next move through that post's items.
   void _openItem(PostDetails post, int index, String? myId) {
     final mine = post.ownerId == myId;
+    final fromInventory = post.postId.startsWith(PostListing.inventoryLegPrefix);
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => OfferItemDetailScreen(
           items: post.items,
           initialIndex: index,
-          subtitle: mine ? 'Your post' : "From ${post.owner.name}'s post",
+          subtitle: mine
+              ? (fromInventory ? 'Your item' : 'Your post')
+              : "From ${post.owner.name}'s post",
         ),
       ),
     );
@@ -365,7 +368,7 @@ class _OwnerHeader extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.sm),
         isMine
-            ? const StatusChip(label: 'Your post', tone: ChipTone.accent)
+            ? const StatusChip(label: 'Yours', tone: ChipTone.accent)
             : RatingChip(rating: owner.rating),
       ],
     );

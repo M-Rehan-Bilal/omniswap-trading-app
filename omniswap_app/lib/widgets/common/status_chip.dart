@@ -59,14 +59,30 @@ class StatusChip extends StatelessWidget {
   }
 }
 
-/// Offer status in the app's tones. Mapping lives here, in one place.
+/// Offer status in the app's tones. A pending offer whose items are in a
+/// trade shows "Items in a trade" instead of "Pending".
 class OfferStatusChip extends StatelessWidget {
-  const OfferStatusChip(this.status, {super.key});
+  const OfferStatusChip(
+      this.status, {
+        super.key,
+        this.blocked = false,
+      });
 
   final OfferStatus status;
 
+  /// True for a pending offer that cannot be accepted yet. See
+  /// OfferSummary.isBlocked.
+  final bool blocked;
+
   @override
   Widget build(BuildContext context) {
+    if (blocked && status == OfferStatus.pending) {
+      return const StatusChip(
+        label: 'Items in a trade',
+        icon: Icons.lock_outline_rounded,
+      );
+    }
+
     final (tone, icon) = switch (status) {
       OfferStatus.pending => (ChipTone.accent, Icons.schedule_rounded),
       OfferStatus.accepted => (ChipTone.success, Icons.check_circle_outline_rounded),

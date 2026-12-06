@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/inventory_item.dart';
 import '../models/offer_summary.dart';
 import '../models/post_listing.dart';
 import '../models/trade_match.dart';
+import '../services/item_service.dart';
 import '../services/notifications_service.dart';
 import '../services/offers_service.dart';
 import '../services/profile_service.dart';
@@ -13,15 +15,52 @@ import '../theme/theme.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
+import '../widgets/notifications/notification_bell.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'all_listings_screen.dart';
 import 'offer_details_screen.dart';
 import 'post_details_screen.dart';
 import 'trade_chain_screen.dart';
-import '../widgets/notifications/notification_bell.dart';
 
 /// Room under the scroll content, so the last row clears the bottom bar.
 const double _bottomClearance = 110;
+
+/// One read of everything Home needs. Inventory is private, so only the
+/// signed-in user's own items come from it. Other people's items come from
+/// their posts alone.
+class _Snapshot {
+  _Snapshot({
+    required this.me,
+    required this.inventory,
+    required this.mine,
+    required this.others,
+  }) : _postByItemId = {
+    for (final post in mine)
+      for (final item in post.items) item.id: post,
+  };
+
+  final String me;
+
+  /// Available items the user holds, posted or not. Items in a trade are left out.
+  final List<InventoryItem> inventory;
+
+  /// The user's active posts.
+  final List<PostListing> mine;
+
+  /// Other users' active posts.
+  final List<PostListing> others;
+
+  final Map<String, PostListing> _postByItemId;
+
+  /// The starting point for an inventory item: its post when the item is
+  /// posted, otherwise the item by itself.
+  PostListing legFor(InventoryItem item) =>
+      _postByItemId[item.id] ??
+          PostListing.fromInventoryItem(item, ownerId: me);
+
+  TradeCycleFinder finder() =>
+      TradeCycleFinder(posts: [...mine, ...others], userId: me);
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -32,14 +71,16 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TradeService _service = TradeService();
+  final ItemService _itemService = ItemService();
   final ProfileService _profileService = ProfileService();
   final TextEditingController _wantController = TextEditingController();
 
-  // Listings
-  List<PostListing> _myPosts = [];
+  /// The last successful read. Null until the first load finishes.
+  _Snapshot? _snapshot;
 
-  /// Matches for each of my posts, keyed by the post's cover item id.
-  Map<String, List<TradeMatch>> _matchesByItemId = {};
+  /// Matches for each starting point, keyed by leg id (post id, or the
+  /// inventory leg id for an unposted item).
+  Map<String, List<TradeMatch>> _matchesByLegId = {};
   bool _loadingListings = true;
 
   /// Signed photo URLs, keyed by storage path.
@@ -101,22 +142,20 @@ class _HomeScreenState extends State<HomeScreen> {
   // Derived data
   // ---------------------------------------------------------------------------
 
-  /// Unique inventory items (one item can be posted in several places).
-  List<PostListing> get _myItems {
-    final seen = <String>{};
-    return _myPosts.where((p) => seen.add(p.itemId)).toList();
-  }
+  List<InventoryItem> get _inventory => _snapshot?.inventory ?? const [];
 
-  PostListing? get _selectedItem {
-    for (final item in _myItems) {
-      if (item.itemId == _selectedItemId) return item;
+  InventoryItem? get _selectedItem {
+    final id = _selectedItemId;
+    if (id == null) return null;
+    for (final item in _inventory) {
+      if (item.id == id) return item;
     }
     return null;
   }
 
-  /// Every unique match (direct or cyclic) for any of my posts.
+  /// Every match, from every one of the user's items, without duplicates.
   List<TradeMatch> get _matchPosts => mergeTradeMatches([
-    for (final list in _matchesByItemId.values) ...list,
+    for (final list in _matchesByLegId.values) ...list,
   ]);
 
   String? _urlFor(PostListing post) {
@@ -139,31 +178,50 @@ class _HomeScreenState extends State<HomeScreen> {
     showAppMessage(context, text, kind: kind ?? AppMessageKind.info);
   }
 
+  /// Reads the user's available inventory, their active posts, and everyone
+  /// else's active posts. Items in a trade are left out.
+  Future<_Snapshot> _readSnapshot() async {
+    final me = _service.currentUserId;
+    final all = await _itemService.fetchMyInventory();
+    final inventory = [
+      for (final item in all)
+        if (!item.inTrade) item,
+    ];
+    final mine = await _service.fetchMyActivePosts();
+    final others = await _service.fetchOtherActivePosts();
+
+    return _Snapshot(
+      me: me,
+      inventory: inventory,
+      mine: mine,
+      others: others,
+    );
+  }
+
   Future<void> _loadListings() async {
     setState(() => _loadingListings = true);
     try {
-      final mine = await _service.fetchMyActivePosts();
-      final others = await _service.fetchOtherActivePosts();
+      final snapshot = await _readSnapshot();
+      final finder = snapshot.finder();
 
-      final finder = TradeCycleFinder(
-        posts: [...mine, ...others],
-        userId: _service.currentUserId,
-      );
-
-      final matches = <String, List<TradeMatch>>{
-        for (final post in mine) post.itemId: finder.matchesFor(post),
-      };
+      // One starting point per leg. Items in the same post share a leg.
+      final matches = <String, List<TradeMatch>>{};
+      for (final item in snapshot.inventory) {
+        final leg = snapshot.legFor(item);
+        matches.putIfAbsent(leg.postId, () => finder.matchesFor(leg));
+      }
 
       if (!mounted) return;
       setState(() {
-        _myPosts = mine;
-        _matchesByItemId = matches;
-        // Clear the selection if the selected item is no longer listed.
+        _snapshot = snapshot;
+        _matchesByLegId = matches;
+        // Clear the selection if the selected item is no longer available.
         if (_selectedItem == null) _selectedItemId = null;
       });
 
       await _signCovers(_matchPosts.map((m) => m.post));
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Home listings load failed: $e');
       _showMessage(
         'Could not load your listings. Pull down to retry.',
         kind: AppMessageKind.error,
@@ -247,20 +305,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _findTrade() async {
-    final item = _selectedItem;
+    final chosenId = _selectedItemId;
     final want = _wantController.text.trim();
+    final wantKey = normalizeModelKey(want);
 
-    if (item == null) {
+    if (chosenId == null) {
       _showMessage('Choose an item you have.');
       return;
     }
-    if (item.hasLockedItem) {
-      _showMessage(
-        'An item in this post is in a trade right now. Try again once that trade ends.',
-      );
-      return;
-    }
-    final wantKey = normalizeModelKey(want);
     if (want.isEmpty || wantKey.isEmpty) {
       _showMessage('Type the item you want.');
       return;
@@ -270,27 +322,44 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _searching = true);
     try {
       // Fresh data, so the search never uses an old snapshot.
-      final mine = await _service.fetchMyActivePosts();
-      final others = await _service.fetchOtherActivePosts();
-      final start = mine.firstWhere(
-            (p) => p.postId == item.postId,
-        orElse: () => item,
-      );
+      final snapshot = await _readSnapshot();
 
-      final finder = TradeCycleFinder(
-        posts: [...mine, ...others],
-        userId: _service.currentUserId,
-      );
-      final results = finder.searchFor(start, wantKey);
+      final matching = [
+        for (final item in snapshot.inventory)
+          if (item.id == chosenId) item,
+      ];
+      if (matching.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _snapshot = snapshot;
+            _selectedItemId = null;
+          });
+        }
+        _showMessage('That item is no longer available. Pick another.');
+        return;
+      }
+
+      final item = matching.first;
+      final leg = snapshot.legFor(item);
+      if (leg.hasLockedItem) {
+        _showMessage(
+          'An item in this post is in a trade right now. Try again once that trade ends.',
+        );
+        return;
+      }
+
+      final results = snapshot.finder().searchFor(leg, wantKey);
 
       if (!mounted) return;
       setState(() {
+        _snapshot = snapshot;
         _results = results;
-        _resultsTitle = 'Trades for ${item.displayTitle} → $want';
+        _resultsTitle = 'Trades for ${item.title} → $want';
         _hasSearched = true;
       });
       await _signCovers(results.map((m) => m.post));
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Find trade failed: $e');
       _showMessage(
         'Search failed. Check your connection and try again.',
         kind: AppMessageKind.error,
@@ -301,26 +370,27 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _swapFields() {
-    final currentItem = _selectedItem;
-    final typedWant = normalizeModelKey(_wantController.text);
+    final current = _selectedItem;
+    final typedKey = normalizeModelKey(_wantController.text);
 
     String? newSelectedId;
-    for (final item in _myItems) {
-      if (item.itemKeys.contains(typedWant)) {
-        newSelectedId = item.itemId;
-        break;
+    if (typedKey.isNotEmpty) {
+      for (final item in _inventory) {
+        if (normalizeModelKey(item.title) == typedKey) {
+          newSelectedId = item.id;
+          break;
+        }
       }
-    }
-
-    if (newSelectedId == null && typedWant.isNotEmpty) {
-      _showMessage(
-        'That item is not one of your posted items, so "I have" was cleared.',
-      );
+      if (newSelectedId == null) {
+        _showMessage(
+          'That item is not in your inventory, so "I have" was cleared.',
+        );
+      }
     }
 
     setState(() {
       _selectedItemId = newSelectedId;
-      _wantController.text = currentItem?.modelName ?? '';
+      _wantController.text = current?.title ?? '';
       _results = [];
       _hasSearched = false;
     });
@@ -347,6 +417,7 @@ class _HomeScreenState extends State<HomeScreen> {
           builder: (_) => TradeChainScreen(
             ring: ring,
             fromSearch: match.fromSearch,
+            wantKey: match.wantKey,
           ),
         ),
       ));
@@ -480,12 +551,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: AppSpacing.md),
                     _CardRow(
                       matches: _matchPosts,
-                      emptyText: _myItems.isEmpty
-                          ? 'Post an item to see who wants it.'
-                          : 'No matches yet. We check again whenever you '
-                          'open the app.',
-                      emptyActionLabel: _myItems.isEmpty ? 'Add an item' : null,
-                      onEmptyAction: _myItems.isEmpty ? _addItem : null,
+                      emptyText: _inventory.isEmpty
+                          ? 'Add an item to see who wants it.'
+                          : 'No one has asked for your items yet.',
+                      emptyActionLabel:
+                      _inventory.isEmpty ? 'Add an item' : null,
+                      onEmptyAction: _inventory.isEmpty ? _addItem : null,
                       loading: _loadingListings && _matchPosts.isEmpty,
                       urlFor: _urlFor,
                       onMatchTap: _openMatch,
@@ -578,29 +649,26 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildSwapCard() {
-    final items = _myItems;
     final colors = context.colors;
-    final noItems = !_loadingListings && items.isEmpty;
+    final items = _inventory;
+    final selected = _selectedItem;
+    final loading = _loadingListings && _snapshot == null;
 
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Find a swap',
-            style: context.texts.titleLarge,
-          ),
+          Text('Find a swap', style: context.texts.titleLarge),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Pick one of your posted items, then say what you want.',
+            'Pick one of your items, then say what you want.',
             style: context.texts.bodySmall,
           ),
           const SizedBox(height: AppSpacing.lg),
-          if (noItems) ...[
+          if (!loading && items.isEmpty) ...[
             const InfoBanner(
-              icon: Icons.storefront_outlined,
-              message: 'You have no posted items yet. Add an item and post '
-                  'it to start swapping.',
+              icon: Icons.inventory_2_outlined,
+              message: 'Your inventory is empty. Add an item to start swapping.',
               highlighted: true,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -613,20 +681,19 @@ class _HomeScreenState extends State<HomeScreen> {
             const FieldLabel('I have'),
             const SizedBox(height: AppSpacing.sm),
             DropdownButtonFormField<String>(
-              value: _selectedItem?.itemId,
+              value: selected?.id,
               isExpanded: true,
               decoration: InputDecoration(
                 prefixIcon: Icon(Icons.inventory_2_outlined,
                     color: colors.primary),
-                hintText:
-                _loadingListings ? 'Loading your items...' : 'Select an item',
+                hintText: loading ? 'Loading your items...' : 'Select an item',
               ),
               items: [
                 for (final item in items)
                   DropdownMenuItem<String>(
-                    value: item.itemId,
+                    value: item.id,
                     child: Text(
-                      item.displayTitle,
+                      item.isPosted ? '${item.title} · posted' : item.title,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -635,6 +702,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? null
                   : (value) => setState(() => _selectedItemId = value),
             ),
+            if (selected != null && !selected.isPosted) ...[
+              const SizedBox(height: AppSpacing.sm),
+              const InfoBanner(
+                icon: Icons.lock_open_outlined,
+                message: 'Not posted. You can still search with this item and '
+                    'make offers from your inventory.',
+              ),
+            ],
             Center(
               child: IconButton(
                 tooltip: 'Swap the two fields',

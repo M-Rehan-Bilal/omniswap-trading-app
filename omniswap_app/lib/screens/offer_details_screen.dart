@@ -63,7 +63,8 @@ Future<bool> closeOfferWithConfirm(
 ///
 /// Sent: you see the post you asked for (full item details, owner contact).
 /// Received: you see the items they offer (full details, their contact) and
-/// your post. Pending offers can be accepted or declined here.
+/// your post. Pending offers can be accepted or declined here, unless their
+/// items are in a trade. Then Accept stays off until that trade ends.
 ///
 /// Pops with true if the offer changed, so My Offers reloads.
 class OfferDetailsScreen extends StatefulWidget {
@@ -144,7 +145,10 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
   /// Creates the trade, then opens it. When the trade screen closes, this
   /// screen closes too, so My Offers reloads.
   Future<void> _accept() async {
-    if (_busy) return;
+    // The button is off while the items are in a trade. This check stops a
+    // tap that arrives before the screen has rebuilt.
+    if (_busy || !widget.offer.canAccept) return;
+
     final confirmed = await showConfirmDialog(
       context,
       title: 'Accept this offer?',
@@ -249,6 +253,18 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             _buildHeader(),
+            if (offer.isPending && offer.isBlocked) ...[
+              const SizedBox(height: AppSpacing.md),
+              InfoBanner(
+                icon: Icons.lock_outline_rounded,
+                message: offer.isSent
+                    ? 'Items in a trade. The owner can accept this offer once '
+                    'that trade ends.'
+                    : 'Items in a trade. You can accept this offer once that '
+                    'trade ends.',
+                highlighted: true,
+              ),
+            ],
             const SizedBox(height: AppSpacing.lg),
             OfferPersonCard(
               roleLabel: offer.isSent ? 'POST OWNER' : 'OFFERED BY',
@@ -318,7 +334,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
           ),
         ),
         const SizedBox(width: AppSpacing.md),
-        OfferStatusChip(offer.status),
+        OfferStatusChip(offer.status, blocked: offer.isBlocked),
       ],
     );
   }
@@ -333,6 +349,9 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
       onPressed: _busy ? null : _closeOffer,
       child: Text(offer.isSent ? 'Cancel offer' : 'Decline'),
     );
+
+    // The owner's Accept is off while the offer is blocked.
+    final acceptEnabled = !_busy && offer.canAccept;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -356,7 +375,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: _busy ? null : _accept,
+                  onPressed: acceptEnabled ? _accept : null,
                   child: _busy
                       ? SizedBox(
                     height: 22,

@@ -1,3 +1,5 @@
+import 'inventory_item.dart';
+
 /// One wanted entry: a single item, or a bundle of items wanted together.
 /// Order does not matter, so the entry is compared by its sorted keys.
 class WantBundle {
@@ -44,7 +46,8 @@ class WantBundle {
   }
 }
 
-/// One item inside a post, with its photo storage paths in display order.
+/// One item inside a post (or one unposted inventory item), with its photo
+/// storage paths in display order.
 class PostedItem {
   const PostedItem({
     required this.id,
@@ -87,7 +90,11 @@ class PostedItem {
   }
 }
 
-/// A post with its items and the entries it wants.
+/// A starting point for matching, or a post shown to other users.
+///
+/// Usually this is a post. The one exception is [isInventoryOnly]: one of
+/// the signed-in user's own unposted inventory items, used as the start of a
+/// trade. Inventory is private, so such a leg never appears to other users.
 class PostListing {
   const PostListing({
     required this.postId,
@@ -97,6 +104,10 @@ class PostListing {
     required this.wants,
   });
 
+  /// Prefix of the id used for an inventory-only leg, e.g. "inventory:<item id>".
+  static const String inventoryLegPrefix = 'inventory:';
+
+  /// The post id, or an inventory leg id (see [inventoryLegPrefix]).
   final String postId;
   final String ownerId;
   final bool acceptsOutsideWants;
@@ -107,9 +118,17 @@ class PostListing {
   /// What the poster wants in return: single items and bundles, sorted by label.
   final List<WantBundle> wants;
 
+  /// True for one unposted inventory item. It has no wants, so no cycle can
+  /// close on it except through Find Trade, where the wanted item is named.
+  bool get isInventoryOnly => postId.startsWith(inventoryLegPrefix);
+
+  /// The inventory item behind an inventory-only leg, or null for a post.
+  String? get inventoryItemId =>
+      isInventoryOnly ? postId.substring(inventoryLegPrefix.length) : null;
+
   Set<String> get itemKeys => {for (final item in items) item.modelKey};
 
-  /// True while an item in this post is in a trade that has started.
+  /// True while an item in this post (or this inventory item) is in a trade.
   bool get hasLockedItem => items.any((item) => item.status != 'available');
 
   /// True when one wanted entry is fully covered by [haveKeys].
@@ -141,6 +160,35 @@ class PostListing {
   String get modelName => cover?.modelName ?? '';
   String get modelKey => cover?.modelKey ?? '';
   String get condition => cover?.condition ?? '';
+
+  /// Starting point for one of the user's unposted inventory items.
+  /// [ownerId] must be the signed-in user.
+  factory PostListing.fromInventoryItem(
+      InventoryItem item, {
+        required String ownerId,
+      }) {
+    // Same rule as the database: model_key is model_name without
+    // anything but lowercase letters and digits. model_name is the title.
+    final key = item.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+    return PostListing(
+      postId: '$inventoryLegPrefix${item.id}',
+      ownerId: ownerId,
+      acceptsOutsideWants: false,
+      items: [
+        PostedItem(
+          id: item.id,
+          title: item.title,
+          modelName: item.title,
+          modelKey: key,
+          condition: item.condition.dbValue,
+          photos: item.photoPaths,
+          status: item.status,
+        ),
+      ],
+      wants: const [],
+    );
+  }
 
   /// Builds a post from a `posts` row that embeds `items` and `wants`.
   factory PostListing.fromRow(Map<String, dynamic> row) {

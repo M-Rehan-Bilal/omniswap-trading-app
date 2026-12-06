@@ -4,33 +4,41 @@ import '../models/trade_match.dart';
 
 /// Shortest cycle that is not a direct trade. Two posts that want each
 /// other are a direct trade, and direct matching already covers them.
-/// The database (propose_cycle) allows 3 to 5 posts.
+/// The database (propose_cycle) allows 3 to 5 people.
 const int kMinCycleLength = 3;
 
-/// One cycle of posts that can trade in turn.
+/// One cycle that can trade in turn.
 ///
 /// The items of posts[i] go to the owner of posts[i + 1], and the items of
-/// the last post go back to the first.
+/// the last one go back to the first. The first may be an inventory-only leg.
 class TradeCycle {
   const TradeCycle(this.posts);
 
   final List<PostListing> posts;
 
-  /// Number of traders (and posts) in the cycle.
+  /// Number of traders (and legs) in the cycle.
   int get length => posts.length;
 }
 
-/// Finds direct trades and trade cycles among active posts.
+/// Finds direct trades and trade cycles.
 ///
-/// Only posted items take part. Wants exist only on posts, and a cycle
-/// member must receive something, so unposted inventory cannot be used.
+/// Who can be a starting point:
+///   - the user's own posts, and
+///   - the user's own unposted inventory items (see PostListing.isInventoryOnly).
+/// Every other trader is seen only through their posts. Their inventory is
+/// private and never read here.
 ///
-/// Leg rule: a leg A -> B means A's whole post goes to B's owner. B must
+/// Leg rule: a leg A -> B means A's whole give-set goes to B's owner. B must
 /// accept every item of A, the same rule create_offer applies:
 ///   - B accepts outside wants, or
 ///   - every item of A is on one of B's wanted entries, and at least one
 ///     wanted entry of B is fully covered by A's items.
 /// A bundle counts only when every one of its items is present.
+///
+/// Matches for you use the explicit rule only. A post that is open to any
+/// item but lists no matching wants is not a match for your items. The
+/// first post of a cycle must explicitly want your items, because it is the
+/// one that receives them directly.
 ///
 /// The search is bounded by [maxCycles] results and [maxWork] steps, so a
 /// dense set of posts cannot freeze the app.
@@ -51,7 +59,7 @@ class TradeCycleFinder {
   final int maxCycles;
   final int maxWork;
 
-  /// Remembers leg results, keyed by "giver>receiver".
+  /// Remembers leg results, keyed by "giver>receiver" and a rule tag.
   final Map<String, bool> _legMemo = {};
 
   /// Steps taken by the current search.
@@ -61,29 +69,44 @@ class TradeCycleFinder {
   // Matches for you
   // ---------------------------------------------------------------------------
 
-  /// Direct matches and cycles for one of the user's posts.
-  ///
-  /// Direct: another post that accepts all of [start]'s items. The user
-  /// chooses the post when making the offer, so the return side is not
-  /// checked here.
-  /// Cycle: another post on a cycle through [start] where every leg is
-  /// valid, including the leg that brings items back to [start].
-  List<TradeMatch> matchesFor(PostListing start) {
+  /// Direct trades only: other users' posts that explicitly want [start].
+  /// This works for posted and unposted starts alike.
+  List<TradeMatch> directMatchesFor(PostListing start) {
     if (start.hasLockedItem) return const [];
-    final direct = [
+    return [
       for (final post in posts)
-        if (post.ownerId != userId && _accepts(post, start.itemKeys))
+        if (post.ownerId != userId &&
+            _explicitlyWants(post, start.itemKeys))
           TradeMatch(post: post),
     ];
+  }
+
+  /// Direct matches and cycles for one starting point.
+  ///
+  /// Direct: another user's post that lists what [start] holds.
+  /// Cycle: a ring through [start] whose first post explicitly wants the
+  /// items of [start]. The card shows that first post. The other posts in
+  /// the ring are reached through the chain screen.
+  ///
+  /// An unposted inventory item has no wants, so no cycle can close on it
+  /// here. Cycles through an unposted item come from Find Trade (searchFor).
+  List<TradeMatch> matchesFor(PostListing start) {
+    if (start.hasLockedItem) return const [];
+
+    final direct = directMatchesFor(start);
+    if (start.isInventoryOnly) return mergeTradeMatches(direct);
 
     final cycles = [
-      for (final cycle in _search(start, (last) => _canReceive(start, last)))
-        for (final post in cycle.posts.skip(1))
-          TradeMatch(
-            post: post,
-            cycleLength: cycle.length,
-            ring: cycle.posts,
-          ),
+      for (final cycle in _search(
+        start,
+            (last) => _canReceive(start, last),
+        explicitFirstHop: true,
+      ))
+        TradeMatch(
+          post: cycle.posts[1],
+          cycleLength: cycle.length,
+          ring: cycle.posts,
+        ),
     ];
 
     return mergeTradeMatches([...direct, ...cycles]);
@@ -94,10 +117,11 @@ class TradeCycleFinder {
   // ---------------------------------------------------------------------------
 
   /// Direct trades and cycles that give the user an item matching [wantKey]
-  /// (a normalised model key) in exchange for [start]'s post.
+  /// (a normalised model key) in exchange for [start].
   ///
-  /// Direct: another post holds a matching item and accepts all of
-  /// [start]'s items.
+  /// [start] may be a post or one unposted inventory item.
+  ///
+  /// Direct: another post holds a matching item and accepts all of [start].
   /// Cycle: start -> X1 -> ... -> Y -> start, where Y holds a matching item.
   /// Every leg except the last (Y -> start) must be valid. The last leg is
   /// not checked, because the user is searching for that item and so accepts
@@ -115,7 +139,11 @@ class TradeCycleFinder {
     ];
 
     final cycles = [
-      for (final cycle in _search(start, (last) => _holds(last, wantKey)))
+      for (final cycle in _search(
+        start,
+            (last) => _holds(last, wantKey),
+        explicitFirstHop: false,
+      ))
         TradeMatch(
           post: cycle.posts.last,
           cycleLength: cycle.length,
@@ -134,13 +162,17 @@ class TradeCycleFinder {
 
   /// Depth-first search for simple cycles that start and end at [start].
   ///
-  /// [closes] decides whether the path can end at its last post. Each leg
-  /// is checked when the path is extended, so the first leg out of [start]
-  /// is always valid.
+  /// [closes] decides whether the path can end at its last leg. Each leg is
+  /// checked when the path is extended, so the first leg out of [start] is
+  /// always valid.
+  ///
+  /// When [explicitFirstHop] is true, the first leg must be a post that
+  /// explicitly wants the items of [start]. Used by Matches for you.
   List<TradeCycle> _search(
       PostListing start,
-      bool Function(PostListing last) closes,
-      ) {
+      bool Function(PostListing last) closes, {
+        required bool explicitFirstHop,
+      }) {
     final found = <TradeCycle>[];
     final path = <PostListing>[start];
     final owners = <String>{start.ownerId};
@@ -161,7 +193,12 @@ class TradeCycleFinder {
         if (owners.contains(next.ownerId)) continue;
         // A post with an item in a trade cannot join a new cycle.
         if (next.hasLockedItem) continue;
-        if (!_canReceive(next, last)) continue;
+
+        final isFirstLeg = path.length == 1;
+        final legAllowed = isFirstLeg && explicitFirstHop
+            ? _explicitFirstHop(start, next)
+            : _canReceive(next, last);
+        if (!legAllowed) continue;
 
         path.add(next);
         owners.add(next.ownerId);
@@ -179,7 +216,8 @@ class TradeCycleFinder {
   // Rules
   // ---------------------------------------------------------------------------
 
-  /// True if [giver]'s whole post can go to [receiver]'s owner.
+  /// True if [giver]'s whole give-set can go to [receiver]'s owner, under
+  /// the create_offer rule (open posts accept anything).
   bool _canReceive(PostListing receiver, PostListing giver) {
     if (receiver.ownerId == giver.ownerId) return false;
     final key = '${giver.postId}>${receiver.postId}';
@@ -189,9 +227,28 @@ class TradeCycleFinder {
     );
   }
 
-  /// The create_offer rule, applied to a whole set of items.
+  /// True if [next] explicitly wants the items of [start]. Used for the
+  /// first leg of Matches for you.
+  bool _explicitFirstHop(PostListing start, PostListing next) {
+    if (next.ownerId == start.ownerId) return false;
+    final key = '${start.postId}>${next.postId}:explicit';
+    return _legMemo.putIfAbsent(
+      key,
+          () => _explicitlyWants(next, start.itemKeys),
+    );
+  }
+
+  /// The create_offer rule, applied to a whole set of items. An open post
+  /// accepts anything.
   static bool _accepts(PostListing receiver, Set<String> giverKeys) {
     if (receiver.acceptsOutsideWants) return true;
+    return _explicitlyWants(receiver, giverKeys);
+  }
+
+  /// The wants rule alone, ignoring whether the post is open to others.
+  /// Every item must be on a wanted entry, and one entry must be fully
+  /// covered. A bundle needs every one of its items.
+  static bool _explicitlyWants(PostListing receiver, Set<String> giverKeys) {
     if (giverKeys.isEmpty) return false;
 
     final wanted = {for (final want in receiver.wants) ...want.keys};
@@ -200,15 +257,15 @@ class TradeCycleFinder {
     return receiver.wants.any((want) => want.isCoveredBy(giverKeys));
   }
 
-  /// True if the post holds an item whose model key contains [wantKey].
+  /// True if the leg holds an item whose model key contains [wantKey].
   /// This matches the ilike '%key%' search used by the database.
   static bool _holds(PostListing post, String wantKey) =>
       post.items.any((item) => item.modelKey.contains(wantKey));
 }
 
-/// Removes duplicate posts, keeping the best match for each one. A direct
-/// trade beats any cycle, and a shorter cycle beats a longer one. Direct
-/// matches are listed first, then cycles from shortest to longest.
+/// Removes duplicate starting legs, keeping the best match for each one.
+/// A direct trade beats any cycle, and a shorter cycle beats a longer one.
+/// Direct matches are listed first, then cycles from shortest to longest.
 List<TradeMatch> mergeTradeMatches(Iterable<TradeMatch> input) {
   final best = <String, TradeMatch>{};
   for (final match in input) {
