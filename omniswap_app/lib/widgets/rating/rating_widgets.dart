@@ -4,6 +4,11 @@ import '../../models/trade_rating.dart';
 import '../../theme/theme.dart';
 import '../common/common.dart';
 
+/// Unselected stars need a visible tone in both themes. The theme's outline
+/// colour is too faint on the dark surface.
+Color _emptyStarColor(BuildContext context) =>
+    context.colors.onSurfaceVariant.withValues(alpha: 0.45);
+
 /// Read-only stars. [value] is 0 to 5.
 class StarDisplay extends StatelessWidget {
   const StarDisplay({super.key, required this.value, this.size = 20});
@@ -22,7 +27,7 @@ class StarDisplay extends StatelessWidget {
           Icon(
             i <= value ? Icons.star_rounded : Icons.star_outline_rounded,
             size: size,
-            color: i <= value ? colors.primary : colors.outline,
+            color: i <= value ? colors.primary : _emptyStarColor(context),
           ),
       ],
     );
@@ -68,7 +73,7 @@ class StarPicker extends StatelessWidget {
                         ? Icons.star_rounded
                         : Icons.star_outline_rounded,
                     size: 44,
-                    color: i <= value ? colors.primary : colors.outline,
+                    color: i <= value ? colors.primary : _emptyStarColor(context),
                   ),
                 ),
               ),

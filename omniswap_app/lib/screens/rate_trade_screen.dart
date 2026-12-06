@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/trade_rating.dart';
@@ -6,11 +8,14 @@ import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/rating/rating_widgets.dart';
 
-/// The rating prompt. It opens once, right after the trade ends, and the
-/// user has two choices:
-///   Submit rating: saves the stars and tags. This is the only rating.
-///   Close:         ends the prompt. The trade can never be rated afterwards.
-/// Back navigation counts as Close, so there is no third option.
+/// The rating prompt. It opens once, on the spot, when a trade ends while the
+/// user is looking at it. It is never reached from History or the Trades
+/// list, and it cannot be reopened later.
+///
+/// The user has two choices, and both are final:
+///   Submit rating: saves the stars and feedback. This is the only rating.
+///   Skip:          records that the user chose not to rate.
+/// Back works like Skip. Both ask for confirmation first.
 ///
 /// Pops with true once a rating is saved, otherwise false.
 class RateTradeScreen extends StatefulWidget {
@@ -26,18 +31,24 @@ class RateTradeScreen extends StatefulWidget {
 }
 
 class _RateTradeScreenState extends State<RateTradeScreen> {
+  /// Longest wait for the server before a request is treated as failed.
+  static const Duration _requestTimeout = Duration(seconds: 10);
+
   late final RatingService _service;
 
   TradeRatingState? _state;
   bool _loading = true;
-  String? _error;
+  String? _loadError;
   bool _submitting = false;
-  bool _closing = false;
+  bool _skipping = false;
 
   int _stars = 0;
   final Set<String> _tags = {};
 
-  bool get _busy => _submitting || _closing;
+  bool get _busy => _submitting || _skipping;
+
+  /// Only an open prompt has choices to make.
+  bool get _canAnswer => _state?.canRate ?? false;
 
   @override
   void initState() {
@@ -49,17 +60,19 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
   Future<void> _load() async {
     setState(() {
       _loading = true;
-      _error = null;
+      _loadError = null;
     });
     try {
-      final state = await _service.fetchState(widget.tradeId);
+      final state = await _service
+          .fetchState(widget.tradeId)
+          .timeout(_requestTimeout);
       if (!mounted) return;
       setState(() => _state = state);
     } on RatingException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _loadError = e.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not load this trade. Please try again.');
+        setState(() => _loadError = 'Could not load this trade. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -77,8 +90,24 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
     showAppMessage(context, text);
   }
 
+  /// Leaves the screen. Nothing here waits on the server.
+  void _leave() {
+    if (mounted) Navigator.of(context).pop(false);
+  }
+
+  /// Back gesture and the system back button. While a rating can still be
+  /// given, back means Skip, so it asks first. Otherwise it simply leaves.
+  void _onBack() {
+    if (_busy) return;
+    if (_canAnswer) {
+      unawaited(_requestSkip());
+    } else {
+      _leave();
+    }
+  }
+
   Future<void> _submit() async {
-    if (_busy || _stars == 0) return;
+    if (_busy || _stars == 0 || !_canAnswer) return;
 
     final name = _state?.giver?.name ?? 'your trader';
     setState(() => _submitting = true);
@@ -88,11 +117,13 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
     final messenger = ScaffoldMessenger.of(context);
 
     try {
-      await _service.submit(
+      await _service
+          .submit(
         tradeId: widget.tradeId,
         stars: _stars,
         tags: _tags.toList(),
-      );
+      )
+          .timeout(_requestTimeout);
       messenger.showSnackBar(
         SnackBar(content: Text('Thanks! Your rating for $name is saved.')),
       );
@@ -100,66 +131,74 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
     } on RatingException catch (e) {
       _showMessage(e.message);
     } catch (_) {
-      _showMessage('Could not save your rating. Please try again.');
+      _showMessage('Could not save your rating. Check your connection and try again.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
-  /// Records the close, so the trade can never be rated later. If the
-  /// close fails, the screen stays open, so the user can try again.
-  Future<void> _close() async {
+  /// Confirms first, because skipping cannot be undone. Stars and feedback
+  /// are discarded, so the dialog says so when something was picked.
+  Future<void> _requestSkip() async {
     if (_busy) return;
 
-    final state = _state;
-    // Nothing to record when the prompt was never loaded or is already
-    // answered. Leaving is enough.
-    if (state == null || !state.canRate) {
-      Navigator.of(context).pop(false);
-      return;
-    }
+    final name = _state?.giver?.name ?? 'this trader';
+    final hasChoices = _stars > 0 || _tags.isNotEmpty;
 
-    setState(() => _closing = true);
-    final navigator = Navigator.of(context);
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Skip rating?',
+      message: hasChoices
+          ? 'Your stars and feedback will be discarded, and you will not be '
+          'able to rate $name for this trade.'
+          : "You won't be able to rate $name for this trade later.",
+      confirmLabel: 'Skip',
+      cancelLabel: 'Back to rating',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    await _skip();
+  }
+
+  /// Records the skip, then leaves. A failed or slow record never keeps the
+  /// user on this screen. The prompt is never offered again, so a missed
+  /// record has no effect the user can see.
+  Future<void> _skip() async {
+    setState(() => _skipping = true);
     try {
-      await _service.close(widget.tradeId);
-      navigator.pop(false);
-    } on RatingException catch (e) {
-      _showMessage(e.message);
-    } catch (_) {
-      _showMessage('Could not close this rating. Please try again.');
-    } finally {
-      if (mounted) setState(() => _closing = false);
+      await _service.close(widget.tradeId).timeout(_requestTimeout);
+    } catch (e) {
+      debugPrint('Recording the skipped rating failed: $e');
     }
+    _leave();
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = _state;
-
     return PopScope(
-      // Back navigation is the same choice as Close, so it is handled here.
+      // Back is handled here, so it can ask before skipping.
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _close();
+        if (!didPop) _onBack();
       },
       child: Scaffold(
         appBar: AppBar(title: const Text('Rate trader')),
-        body: _buildBody(state),
-        bottomNavigationBar: state == null || !state.applicable
-            ? _buildCloseOnlyBar()
-            : _buildBar(state),
+        body: _buildBody(),
+        bottomNavigationBar: _buildBar(),
       ),
     );
   }
 
-  Widget _buildBody(TradeRatingState? state) {
+  Widget _buildBody() {
+    final state = _state;
+
     if (state == null) {
       if (_loading) {
         return const Center(child: CircularProgressIndicator());
       }
       return ErrorState(
-        message: _error ?? 'Could not load this trade.',
+        message: _loadError ?? 'Could not load this trade.',
         onRetry: _load,
       );
     }
@@ -181,67 +220,97 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
       children: [
         _StatusBanner(state: state, name: name),
         const SizedBox(height: AppSpacing.lg),
-        if (giver != null) _TraderCard(partner: giver),
-        const SizedBox(height: AppSpacing.xl),
-        if (state.rated) ...[
-          const SectionLabel('Your rating'),
-          const SizedBox(height: AppSpacing.md),
-          AppCard(child: RatingSummary(state: state)),
-        ] else if (state.canRate) ...[
-          const SectionLabel('How was it?'),
-          const SizedBox(height: AppSpacing.md),
-          AppCard(
-            child: StarPicker(
-              value: _stars,
-              enabled: !_busy,
-              onChanged: (value) => setState(() => _stars = value),
-            ),
-          ),
+        if (giver != null) ...[
+          _TraderCard(partner: giver),
           const SizedBox(height: AppSpacing.xl),
-          const SectionLabel('What stood out? (optional)'),
-          const SizedBox(height: AppSpacing.md),
-          TagChoices(
-            selected: _tags,
-            enabled: !_busy,
-            onToggle: _toggleTag,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            'This is your only chance to rate this trade. Ratings are public '
-                "and can't be changed later.",
-            style: context.texts.bodySmall,
-          ),
-        ] else
-          InfoBanner(
-            icon: Icons.timer_off_outlined,
-            message: _closedMessage(state),
-          ),
+        ],
+        ..._answerSection(state),
       ],
     );
   }
 
-  /// Submit and Close while the prompt is open.
-  Widget _buildBar(TradeRatingState state) {
-    if (!state.canRate) {
+  /// The part that changes with the state: the saved rating, the choices,
+  /// or the reason no rating is possible.
+  List<Widget> _answerSection(TradeRatingState state) {
+    if (state.rated) {
+      return [
+        const SectionLabel('Your rating'),
+        const SizedBox(height: AppSpacing.md),
+        AppCard(child: RatingSummary(state: state)),
+      ];
+    }
+
+    if (state.canRate) {
+      return [
+        const SectionLabel('How was it?'),
+        const SizedBox(height: AppSpacing.md),
+        AppCard(
+          child: StarPicker(
+            value: _stars,
+            enabled: !_busy,
+            onChanged: (value) => setState(() => _stars = value),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
+        const SectionLabel('What stood out? (optional)'),
+        const SizedBox(height: AppSpacing.md),
+        TagChoices(
+          selected: _tags,
+          enabled: !_busy,
+          onToggle: _toggleTag,
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          'Rating is optional and you can only do it now. Ratings are public '
+              "and can't be changed after you submit.",
+          style: context.texts.bodySmall,
+        ),
+      ];
+    }
+
+    return [
+      InfoBanner(
+        icon: Icons.timer_off_outlined,
+        message: _closedMessage(state),
+      ),
+    ];
+  }
+
+  Widget? _buildBar() {
+    final state = _state;
+
+    if (state == null) {
+      if (_loading) return null;
       return _BarShell(
         child: OutlinedButton(
-          onPressed: _busy ? null : _close,
+          onPressed: _leave,
           child: const Text('Close'),
         ),
       );
     }
 
+    if (!_canAnswer) {
+      return _BarShell(
+        child: ElevatedButton(
+          onPressed: _leave,
+          child: const Text('Done'),
+        ),
+      );
+    }
+
+    final colors = context.colors;
     final canSubmit = _stars > 0 && !_busy;
 
     return _BarShell(
+      hint: _stars == 0 ? 'Pick a star rating to submit, or skip.' : null,
       child: Row(
         children: [
           Expanded(
             child: OutlinedButton(
-              onPressed: _busy ? null : _close,
-              child: _closing
-                  ? _spinner(context.colors.onSurface)
-                  : const Text('Close'),
+              onPressed: _busy ? null : () => unawaited(_requestSkip()),
+              child: _skipping
+                  ? _spinner(colors.onSurface)
+                  : const Text('Skip'),
             ),
           ),
           const SizedBox(width: AppSpacing.md),
@@ -250,21 +319,11 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
             child: ElevatedButton(
               onPressed: canSubmit ? _submit : null,
               child: _submitting
-                  ? _spinner(context.colors.onSecondary)
+                  ? _spinner(colors.onSecondary)
                   : const Text('Submit rating'),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// Shown when there is no state to answer, so the user can always leave.
-  Widget _buildCloseOnlyBar() {
-    return _BarShell(
-      child: OutlinedButton(
-        onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-        child: const Text('Close'),
       ),
     );
   }
@@ -277,11 +336,9 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
 
   String _closedMessage(TradeRatingState state) {
     return switch (state.reason) {
-      'closed' =>
-      'You closed the rating for this trade, so it can no longer be rated.',
+      'closed' => 'You skipped rating this trade, so it can no longer be rated.',
       'window_closed' => 'The time to rate this trade has passed.',
-      _ =>
-      'Ratings are only for completed trades, and for trades cancelled '
+      _ => 'Ratings are only for completed trades, and for trades cancelled '
           'because of an item problem or a no-show.',
     };
   }
@@ -291,7 +348,7 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
 // Widgets
 // -----------------------------------------------------------------------------
 
-/// Says how the trade ended, and what the user can do now.
+/// Says how the trade ended, and invites a rating only while one is possible.
 class _StatusBanner extends StatelessWidget {
   const _StatusBanner({required this.state, required this.name});
 
@@ -304,7 +361,7 @@ class _StatusBanner extends StatelessWidget {
       return InfoBanner(
         icon: Icons.check_circle_outline_rounded,
         message: state.canRate
-            ? 'Trade completed. Rate $name now, or close this screen.'
+            ? 'Trade completed. How did it go with $name?'
             : 'Trade completed.',
         highlighted: state.canRate,
       );
@@ -312,11 +369,13 @@ class _StatusBanner extends StatelessWidget {
 
     if (state.status == 'cancelled') {
       final key = state.cancelReason;
+      final reason = key == null
+          ? 'This trade was cancelled.'
+          : 'This trade was cancelled: ${cancelReasonText(key)}.';
       return InfoBanner(
         icon: Icons.cancel_outlined,
-        message: key == null
-            ? 'This trade was cancelled.'
-            : 'This trade was cancelled: ${cancelReasonText(key)}.',
+        message: state.canRate ? '$reason You can rate $name, or skip.' : reason,
+        highlighted: state.canRate,
       );
     }
 
@@ -370,14 +429,18 @@ class _TraderCard extends StatelessWidget {
   }
 }
 
-/// The bottom bar, with the same look as the other screens.
+/// The bottom bar, with the same look as the other screens. An optional
+/// hint sits above the buttons.
 class _BarShell extends StatelessWidget {
-  const _BarShell({required this.child});
+  const _BarShell({required this.child, this.hint});
 
   final Widget child;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
+    final hintText = hint;
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: context.colors.surface,
@@ -392,7 +455,20 @@ class _BarShell extends StatelessWidget {
             AppSpacing.lg,
             AppSpacing.md,
           ),
-          child: child,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hintText != null) ...[
+                Text(
+                  hintText,
+                  textAlign: TextAlign.center,
+                  style: context.texts.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              child,
+            ],
+          ),
         ),
       ),
     );

@@ -46,9 +46,12 @@ class _TradeScreenState extends State<TradeScreen> {
   /// True while an accept, decline, withdraw or cancel is running.
   bool _busy = false;
 
-  /// The rating prompt opens at most once per visit to this screen. After
-  /// the user answers it, the database refuses a rating anyway.
-  bool _ratingPrompted = false;
+  /// The status this screen last showed. Null until a load succeeds. The
+  /// rating is offered only when a visit sees the trade end.
+  TradeStatus? _statusThisVisit;
+
+  /// The rating prompt opens at most once per visit.
+  bool _ratingOffered = false;
 
   @override
   void initState() {
@@ -65,6 +68,11 @@ class _TradeScreenState extends State<TradeScreen> {
       _loading = true;
       _error = null;
     });
+
+    // True when this load saw the trade end after the screen had shown it as
+    // open. Only then is the rating offered. Opening a finished trade from
+    // History or the list never offers it.
+    var endedDuringVisit = false;
 
     try {
       final me = _client.auth.currentUser?.id ?? '';
@@ -106,12 +114,14 @@ class _TradeScreenState extends State<TradeScreen> {
         }
       }
 
-      // 6. The rating state. Only once the trade has ended, because a
-      //    rating is never possible before that.
+      // 6. The rating state. Only once the trade has ended.
       final rating = status.isActive ? null : await _loadRating();
 
       if (!mounted) return;
       setState(() {
+        endedDuringVisit =
+            (_statusThisVisit?.isActive ?? false) && !status.isActive;
+        _statusThisVisit = status;
         _data = _TradeData(
           status: status,
           isCycle: trade['trade_type'] == 'cycle',
@@ -136,8 +146,7 @@ class _TradeScreenState extends State<TradeScreen> {
       if (mounted) setState(() => _loading = false);
     }
 
-    // Once the trade is on screen, offer the rating if it is still open.
-    await _maybePromptRating();
+    if (endedDuringVisit) await _maybePromptRating();
   }
 
   /// One person's contact. A failure is kept per person, so the others still show.
@@ -164,15 +173,14 @@ class _TradeScreenState extends State<TradeScreen> {
     }
   }
 
-  /// Opens the rating prompt straight away if it is still open. The user
-  /// must rate or close it right here. Once closed, the trade never offers
-  /// it again, because the database records the decision.
+  /// Opens the rating prompt once, right after the trade ended while this
+  /// screen was open. The user rates or skips it right there.
   Future<void> _maybePromptRating() async {
-    if (_ratingPrompted || !mounted) return;
+    if (_ratingOffered || !mounted) return;
     final rating = _data?.rating;
     if (rating == null || !rating.canRate) return;
 
-    _ratingPrompted = true;
+    _ratingOffered = true;
     await Navigator.push<bool>(
       context,
       MaterialPageRoute(
