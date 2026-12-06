@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/trade_rating.dart';
@@ -12,7 +13,7 @@ class RatingException implements Exception {
   String toString() => message;
 }
 
-/// Reads the rating state of a trade, saves a rating, and records a close.
+/// Reads the rating state of a trade, saves a rating, and records a skip.
 /// The database checks every rule again, so the app only forwards the choice.
 class RatingService {
   RatingService([SupabaseClient? client])
@@ -29,7 +30,7 @@ class RatingService {
       );
       return TradeRatingState.fromJson(Map<String, dynamic>.from(raw as Map));
     } on PostgrestException catch (e) {
-      throw RatingException(_messageFor(e));
+      throw _failure('get_trade_rating', e);
     }
   }
 
@@ -50,19 +51,26 @@ class RatingService {
         'p_tags': tags,
       });
     } on PostgrestException catch (e) {
-      throw RatingException(_messageFor(e));
+      throw _failure('rate_trade_partner', e);
     }
   }
 
-  /// The user chose Close. This is final: the trade cannot be rated later.
+  /// The user skipped the rating. This is final.
   Future<void> close(String tradeId) async {
     try {
       await _client.rpc('close_trade_rating', params: {
         'p_trade_id': tradeId,
       });
     } on PostgrestException catch (e) {
-      throw RatingException(_messageFor(e));
+      throw _failure('close_trade_rating', e);
     }
+  }
+
+  /// Logs the real database error, then returns the message for the user.
+  static RatingException _failure(String function, PostgrestException e) {
+    debugPrint('$function failed: code=${e.code}, message=${e.message}, '
+        'details=${e.details}, hint=${e.hint}');
+    return RatingException(_messageFor(e));
   }
 
   /// Errors raised by our SQL functions (code P0001) carry readable messages.
