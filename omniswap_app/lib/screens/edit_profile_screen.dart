@@ -253,9 +253,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         Navigator.of(context).pop(_avatarChanged ? _profile : null);
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Edit profile'),
-          actions: const [ThemeToggleButton()],
+        appBar: const OmniAppBar(
+          title: 'Edit profile',
+          actions: [ThemeToggleButton()],
         ),
         body: _buildBody(),
         bottomNavigationBar: _profile == null || _loading

@@ -194,7 +194,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Make an Offer')),
+      appBar: const OmniAppBar(title: 'Make an Offer'),
       body: _buildBody(),
       bottomNavigationBar: _ContinueBar(
         enabled: _isAcceptable,

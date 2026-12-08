@@ -191,8 +191,8 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     final isOwner = _isOwner;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(post != null && post.isBundle ? 'Bundle' : 'Item'),
+      appBar: OmniAppBar(
+        title: post != null && post.isBundle ? 'Bundle' : 'Item',
       ),
       body: _buildBody(post, isOwner),
       bottomNavigationBar: post == null

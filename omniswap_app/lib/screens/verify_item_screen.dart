@@ -135,7 +135,7 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
       // Do not leave while the trade is being verified or cancelled.
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Verify items')),
+        appBar: const OmniAppBar(title: 'Verify items'),
         body: SafeArea(
           bottom: false,
           child: ListView(

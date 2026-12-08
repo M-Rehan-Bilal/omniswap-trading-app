@@ -9,6 +9,7 @@ import '../services/item_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/photo_picker.dart';
+import '../widgets/photo_viewer_screen.dart';
 
 /// What happened on this screen, so the inventory knows what to show.
 enum ItemDetailsOutcome { updated, deleted }
@@ -221,8 +222,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     final canEdit = _editing && !_saving;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_editing ? 'Edit Item' : 'Item Details'),
+      appBar: OmniAppBar(
+        title: _editing ? 'Edit Item' : 'Item Details',
         actions: [
           if (!_editing && !_editLocked)
             TextButton(onPressed: _startEditing, child: const Text('Edit')),
@@ -308,8 +309,11 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     return _editing ? _buildPhotoEditor(canEdit) : _buildCarousel();
   }
 
-  /// View mode: a large swipeable carousel with dots.
+  /// View mode: a large swipeable carousel with dots. Tapping a photo, or
+  /// the counter, opens it full screen, the same as on the other item pages.
   Widget _buildCarousel() {
+    final hasPhotos = _photos.isNotEmpty;
+
     return Column(
       children: [
         ClipRRect(
@@ -317,14 +321,36 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           child: SizedBox(
             height: 260,
             width: double.infinity,
-            child: _photos.isEmpty
-                ? const ItemPhoto(url: null, iconSize: 56)
-                : PageView.builder(
-              itemCount: _photos.length,
-              onPageChanged: (index) =>
-                  setState(() => _photoIndex = index),
-              itemBuilder: (_, index) =>
-                  ItemPhoto(url: _photos[index].url, iconSize: 56),
+            child: Stack(
+              children: [
+                if (!hasPhotos)
+                  const ItemPhoto(url: null, iconSize: 56)
+                else
+                  PageView.builder(
+                    itemCount: _photos.length,
+                    onPageChanged: (index) =>
+                        setState(() => _photoIndex = index),
+                    itemBuilder: (_, index) => GestureDetector(
+                      onTap: () => _openViewer(index),
+                      child: ItemPhoto(
+                        url: _photos[index].url,
+                        iconSize: 56,
+                      ),
+                    ),
+                  ),
+                if (hasPhotos)
+                  Positioned(
+                    bottom: AppSpacing.md,
+                    right: AppSpacing.md,
+                    child: GestureDetector(
+                      onTap: () => _openViewer(_photoIndex),
+                      child: StatusChip(
+                        label: '${_photoIndex + 1}/${_photos.length}',
+                        icon: Icons.open_in_full_rounded,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -333,6 +359,30 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           PageDots(count: _photos.length, index: _photoIndex),
         ],
       ],
+    );
+  }
+
+  /// Opens the full-screen viewer at the photo [index]. Photos whose signed
+  /// URL could not be loaded are skipped, so the viewer only gets real images.
+  void _openViewer(int index) {
+    final urls = [
+      for (final photo in _photos)
+        if (photo.url != null) photo.url!,
+    ];
+    if (urls.isEmpty) return;
+
+    final tappedUrl = _photos[index].url;
+    final start = tappedUrl == null ? 0 : urls.indexOf(tappedUrl);
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PhotoViewerScreen(
+          urls: urls,
+          initialIndex: start < 0 ? 0 : start,
+        ),
+      ),
     );
   }
 

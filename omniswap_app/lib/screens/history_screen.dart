@@ -117,7 +117,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final tradeCount = _closedTrades.length;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('History')),
+      appBar: const OmniAppBar(title: 'History'),
       body: Column(
         children: [
           Padding(

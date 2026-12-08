@@ -148,19 +148,18 @@ class _BrowseScreenState extends State<BrowseScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: OmniAppBar(
+        brand: true,
         automaticallyImplyLeading: false,
-        title: const Text('Browse'),
         actions: [
           const NotificationBell(),
           const ThemeToggleButton(),
-          IconButton(
-            tooltip: 'Profile',
-            onPressed: () => Navigator.pushNamed(context, '/profile')
+          ProfileButton(
+            name: _displayName,
+            url: _avatarUrl,
+            onTap: () => Navigator.pushNamed(context, '/profile')
                 .then((_) => _loadProfile()),
-            icon: AppAvatar(name: _displayName, url: _avatarUrl, radius: 16),
           ),
-          const SizedBox(width: AppSpacing.xs),
         ],
       ),
       body: Column(
