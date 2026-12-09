@@ -10,6 +10,8 @@ import '../widgets/omni_bottom_bar.dart';
 import 'history_screen.dart';
 import 'offer_details_screen.dart';
 import 'trade_screen.dart';
+import '../services/profile_service.dart';
+import '../widgets/notifications/notification_bell.dart';
 
 /// The Trades tab. It shows only current items: pending offers I sent,
 /// pending offers made to me, and trades still open. That includes direct
@@ -41,12 +43,17 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   /// The offer whose Cancel / Decline is running.
   String? _busyId;
 
+  final ProfileService _profileService = ProfileService();
+  String? _avatarUrl;
+  String _displayName = '';
+
   @override
   void initState() {
     super.initState();
     _service = widget.service ?? OffersService();
     _tradeService = widget.tradeService ?? TradeListService();
     _refreshAll();
+    _loadProfile();
   }
 
   // Current items only. Closed ones are in History.
@@ -107,6 +114,20 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
         _tradesError = 'Could not load your trades.';
         _tradesLoading = false;
       });
+    }
+  }
+
+  /// Loads the name and photo for the app bar. A failure keeps the default avatar.
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await _profileService.fetchMyProfile();
+      if (!mounted) return;
+      setState(() {
+        _avatarUrl = profile.avatarUrl;
+        _displayName = profile.displayName;
+      });
+    } catch (_) {
+      // Keep the default avatar.
     }
   }
 
@@ -182,16 +203,23 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     return DefaultTabController(
       length: 3,
       child: Scaffold(
-        appBar: AppBar(
+        appBar: OmniAppBar(
+          brand: true,
           automaticallyImplyLeading: false,
-          title: const Text('My Offers'),
           actions: [
             IconButton(
               tooltip: 'History',
               icon: const Icon(Icons.history_rounded),
               onPressed: _openHistory,
             ),
+            const NotificationBell(),
             const ThemeToggleButton(),
+            ProfileButton(
+              name: _displayName,
+              url: _avatarUrl,
+              onTap: () => Navigator.pushNamed(context, '/profile')
+                  .then((_) => _loadProfile()),
+            ),
           ],
           bottom: TabBar(
             labelPadding:

@@ -5,6 +5,7 @@ import 'app_dimensions.dart';
 import 'app_page_transitions.dart';
 import 'app_semantic_colors.dart';
 import 'app_text_styles.dart';
+import 'package:flutter/services.dart';
 
 /// Builds the app's light and dark ThemeData. This is the only place that
 /// styles buttons, inputs, app bars, sheets, dialogs and snack bars.
@@ -98,14 +99,25 @@ abstract final class AppTheme {
         space: 1,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: scheme.surface,
-        foregroundColor: scheme.onSurface,
+        backgroundColor: semantic.heroStart,
+        foregroundColor: semantic.onMedia,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: textTheme.titleLarge,
-        iconTheme: IconThemeData(color: scheme.onSurface),
+        toolbarHeight: 60,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        titleTextStyle: textTheme.titleLarge?.copyWith(color: semantic.onMedia),
+        iconTheme: IconThemeData(color: semantic.onMedia),
+        actionsIconTheme: IconThemeData(color: semantic.onMedia),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: semantic.onMedia,
+        unselectedLabelColor: semantic.onMedia.withValues(alpha: 0.7),
+        indicatorColor: scheme.secondary,
+        indicatorSize: TabBarIndicatorSize.label,
+        dividerColor: Colors.transparent,
+        labelStyle: textTheme.labelLarge,
       ),
       // Primary action: yellow with dark text, in both modes.
       elevatedButtonTheme: ElevatedButtonThemeData(

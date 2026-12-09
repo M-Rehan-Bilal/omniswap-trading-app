@@ -280,8 +280,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final unread = _store.unreadCount;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('Notifications'),
+          appBar: OmniAppBar(
+            title: 'Notifications',
             actions: [
               if (unread > 0)
                 TextButton(

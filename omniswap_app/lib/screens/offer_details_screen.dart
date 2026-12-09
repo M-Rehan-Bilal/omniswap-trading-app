@@ -245,7 +245,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     final postDetailed = details?.postItems ?? const <PostDetailItem>[];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Offer')),
+      appBar: const OmniAppBar(title: 'Offer'),
       body: RefreshIndicator(
         onRefresh: _retry,
         child: ListView(

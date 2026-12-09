@@ -21,6 +21,7 @@ import 'all_listings_screen.dart';
 import 'offer_details_screen.dart';
 import 'post_details_screen.dart';
 import 'trade_chain_screen.dart';
+import 'package:flutter/services.dart';
 
 /// Room under the scroll content, so the last row clears the bottom bar.
 const double _bottomClearance = 110;
@@ -477,33 +478,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = context.semantic;
-    final onHero = semantic.onMedia;
-
     return Scaffold(
-      appBar: AppBar(
-        // Same colour as the top of the header, so the bar and the header
-        // read as one block.
-        backgroundColor: semantic.heroStart,
-        foregroundColor: onHero,
-        // The theme's appBarTheme sets an icon colour (onSurface), which beats
-        // foregroundColor. In light mode that is dark ink on the navy header,
-        // so set the icon colour here too.
-        iconTheme: IconThemeData(color: onHero),
-        actionsIconTheme: IconThemeData(color: onHero),
-        systemOverlayStyle: SystemUiOverlayStyle.light,
-        title: Text(
-          'OmniSwap',
-          style: context.texts.titleLarge?.copyWith(color: onHero),
-        ),
+      appBar: OmniAppBar(
+        brand: true,
+        automaticallyImplyLeading: false,
         actions: [
           const NotificationBell(),
           const ThemeToggleButton(),
-          IconButton(
-            tooltip: 'Profile',
-            onPressed: () => Navigator.pushNamed(context, '/profile')
+          ProfileButton(
+            name: _displayName,
+            url: _avatarUrl,
+            onTap: () => Navigator.pushNamed(context, '/profile')
                 .then((_) => _loadProfile()),
-            icon: AppAvatar(name: _displayName, url: _avatarUrl, radius: 16),
           ),
         ],
       ),

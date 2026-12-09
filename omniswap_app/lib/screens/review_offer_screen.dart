@@ -86,7 +86,7 @@ class _ReviewOfferScreenState extends State<ReviewOfferScreen> {
       // Don't let the user leave while the offer is being sent.
       canPop: !_sending,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Review Offer')),
+        appBar: const OmniAppBar(title: 'Review Offer'),
         body: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [

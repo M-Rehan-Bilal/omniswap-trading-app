@@ -70,12 +70,8 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     final description = item.description.trim();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          item.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+      appBar: OmniAppBar(
+        title: item.title,
         actions: [
           if (post.isBundle)
             Padding(
@@ -83,7 +79,8 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
               child: Center(
                 child: Text(
                   '${widget.index + 1} of ${post.items.length}',
-                  style: texts.bodySmall,
+                  style: texts.bodySmall
+                      ?.copyWith(color: context.semantic.onMedia),
                 ),
               ),
             ),

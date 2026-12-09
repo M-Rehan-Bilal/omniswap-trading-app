@@ -307,7 +307,7 @@ class _TradeScreenState extends State<TradeScreen> {
     final data = _data;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Trade')),
+      appBar: const OmniAppBar(title: 'Trade'),
       body: _buildBody(data),
       bottomNavigationBar: data == null ? null : _buildBar(data),
     );
