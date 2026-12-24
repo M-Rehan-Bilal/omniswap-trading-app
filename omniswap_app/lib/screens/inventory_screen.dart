@@ -15,6 +15,8 @@ import 'item_details_screen.dart';
 import 'post_details_screen.dart';
 import 'post_item_screen.dart';
 import 'trade_screen.dart';
+import '../services/profile_service.dart';
+import '../widgets/notifications/notification_bell.dart';
 
 /// Room under the content, so the last row clears the bottom bar.
 const double _bottomClearance = 120;
@@ -39,12 +41,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
   String? _bannerTitle;
   String? _bannerSubtitle;
 
+  final ProfileService _profileService = ProfileService();
+  String? _avatarUrl;
+  String _displayName = '';
+
   int get _unpostedCount => _items.where((i) => i.canPost).length;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadProfile();
   }
 
   void _showMessage(String text) {
@@ -65,6 +72,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
       if (mounted) setState(() => _error = 'Could not load your inventory.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Loads the name and photo for the app bar. A failure keeps the default avatar.
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await _profileService.fetchMyProfile();
+      if (!mounted) return;
+      setState(() {
+        _avatarUrl = profile.avatarUrl;
+        _displayName = profile.displayName;
+      });
+    } catch (_) {
+      // Keep the default avatar.
     }
   }
 

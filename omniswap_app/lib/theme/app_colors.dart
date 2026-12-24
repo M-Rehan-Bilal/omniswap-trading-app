@@ -16,8 +16,8 @@ abstract final class AppColors {
   // so the yellow logo mark and the white text stand out.
   static const Color heroStart = Color(0xFF0A1450);
   static const Color heroEnd = Color(0xFF1F3FD8);
-  static const Color darkHeroStart = Color(0xFF0B1022);
-  static const Color darkHeroEnd = Color(0xFF1C2A78);
+  static const Color darkHeroStart = Color(0xFF121A3B);
+  static const Color darkHeroEnd = Color(0xFF243A9A);
 
   // Neutrals (light)
   static const Color white = Color(0xFFFFFFFF);

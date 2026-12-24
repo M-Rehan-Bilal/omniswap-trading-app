@@ -83,7 +83,8 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
               child: Center(
                 child: Text(
                   '${widget.index + 1} of ${post.items.length}',
-                  style: texts.bodySmall,
+                  style: texts.bodySmall
+                      ?.copyWith(color: context.semantic.onMedia),
                 ),
               ),
             ),
