@@ -244,10 +244,11 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     final offeredDetailed = details?.offeredItems ?? const <PostDetailItem>[];
     final postDetailed = details?.postItems ?? const <PostDetailItem>[];
 
-    return Scaffold(
-      appBar: const OmniAppBar(title: 'Offer'),
+    return OmniScaffold(
+      appBar: const OmniAppBar(title: Text('Offer')),
       body: RefreshIndicator(
         onRefresh: _retry,
+        edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(AppSpacing.lg),

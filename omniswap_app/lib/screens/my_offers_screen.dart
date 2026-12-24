@@ -10,8 +10,7 @@ import '../widgets/omni_bottom_bar.dart';
 import 'history_screen.dart';
 import 'offer_details_screen.dart';
 import 'trade_screen.dart';
-import '../services/profile_service.dart';
-import '../widgets/notifications/notification_bell.dart';
+import '../navigation/omni_nav.dart';
 
 /// The Trades tab. It shows only current items: pending offers I sent,
 /// pending offers made to me, and trades still open. That includes direct
@@ -175,19 +174,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   }
 
   void _onTab(OmniTab tab) {
-    switch (tab) {
-      case OmniTab.home:
-        Navigator.popUntil(context, (route) => route.isFirst);
-        break;
-      case OmniTab.browse:
-        Navigator.pushReplacementNamed(context, '/browse');
-        break;
-      case OmniTab.inventory:
-        Navigator.pushReplacementNamed(context, '/inventory');
-        break;
-      case OmniTab.trades:
-        break;
-    }
+    OmniNav.goToTab(context, tab, current: OmniTab.trades);
   }
 
   // ---------------------------------------------------------------------------
@@ -202,23 +189,15 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
 
     return DefaultTabController(
       length: 3,
-      child: Scaffold(
+      child: OmniScaffold(
         appBar: OmniAppBar(
-          brand: true,
-          automaticallyImplyLeading: false,
+          title: const Text('My Offers'),
+          isRoot: true,
           actions: [
             IconButton(
               tooltip: 'History',
               icon: const Icon(Icons.history_rounded),
               onPressed: _openHistory,
-            ),
-            const NotificationBell(),
-            const ThemeToggleButton(),
-            ProfileButton(
-              name: _displayName,
-              url: _avatarUrl,
-              onTap: () => Navigator.pushNamed(context, '/profile')
-                  .then((_) => _loadProfile()),
             ),
           ],
           bottom: TabBar(
@@ -313,6 +292,7 @@ class _OfferList extends StatelessWidget {
 
     return RefreshIndicator(
       onRefresh: onRefresh,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -507,6 +487,7 @@ class _TradeList extends StatelessWidget {
 
     return RefreshIndicator(
       onRefresh: onRefresh,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(

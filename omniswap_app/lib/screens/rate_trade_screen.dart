@@ -182,8 +182,8 @@ class _RateTradeScreenState extends State<RateTradeScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onBack();
       },
-      child: Scaffold(
-        appBar: const OmniAppBar(title: 'Rate trader'),
+      child: OmniScaffold(
+        appBar: const OmniAppBar(title: Text('Rate trader')),
         body: _buildBody(),
         bottomNavigationBar: _buildBar(),
       ),

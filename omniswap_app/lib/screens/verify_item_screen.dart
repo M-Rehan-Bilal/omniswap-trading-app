@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/trade_summary.dart';
+import '../services/cycle_service.dart';
 import '../services/trade_action_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
@@ -11,13 +14,18 @@ import '../widgets/common/common.dart';
 /// phone. Below it I type the code of the person giving me items. Then I
 /// confirm that the items match, and the verification is recorded.
 ///
-/// Pops with true once the trade changed (verified or cancelled).
+/// The screen follows the trade live. When the other person confirms, a note
+/// appears here at once. If the trade ends while this screen is open, it
+/// closes and the trade screen takes over.
+///
+/// Pops with true once the trade changed (verified, cancelled or ended).
 class VerifyItemScreen extends StatefulWidget {
   const VerifyItemScreen({
     super.key,
     required this.tradeId,
     required this.itemTitles,
     required this.itemPhotoUrl,
+    required this.giverId,
     required this.fromName,
     required this.myCode,
   });
@@ -29,6 +37,7 @@ class VerifyItemScreen extends StatefulWidget {
   final String? itemPhotoUrl;
 
   /// The person who gives me the items.
+  final String giverId;
   final String fromName;
 
   /// My own code, shown here so the other person can read it from this screen.
@@ -42,11 +51,16 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
   static const int _codeLength = 6;
 
   final TradeActionService _service = TradeActionService();
+  final CycleService _cycles = CycleService();
   final TextEditingController _codeController = TextEditingController();
   final FocusNode _codeFocus = FocusNode();
 
+  RealtimeChannel? _watch;
   bool _accepted = false;
   bool _busy = false;
+
+  /// True once the other person has confirmed receiving my items.
+  bool _giverVerified = false;
 
   /// The typed code in upper case.
   String get _code => _codeController.text.toUpperCase();
@@ -64,10 +78,14 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     super.initState();
     _codeController.addListener(_refresh);
     _codeFocus.addListener(_refresh);
+    _watch = _service.watchTrade(widget.tradeId, _refreshState);
+    _refreshState();
   }
 
   @override
   void dispose() {
+    final watch = _watch;
+    if (watch != null) _service.stopWatching(watch);
     _codeController.dispose();
     _codeFocus.dispose();
     super.dispose();
@@ -80,6 +98,32 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
   void _showMessage(String text) {
     if (!mounted) return;
     showAppMessage(context, text);
+  }
+
+  /// Reads the trade again after a change. Shows whether the other person has
+  /// confirmed receiving, and closes this screen if the trade has ended.
+  /// Paused while this screen is running its own action, so the two never
+  /// pop the screen twice.
+  Future<void> _refreshState() async {
+    if (_busy) return;
+    try {
+      final status = await _service.fetchStatus(widget.tradeId);
+      final people = await _cycles.fetchParticipants(widget.tradeId);
+      if (!mounted || _busy) return;
+
+      var giverVerified = false;
+      for (final person in people) {
+        if (person.userId == widget.giverId) giverVerified = person.verified;
+      }
+      setState(() => _giverVerified = giverVerified);
+
+      if (status != TradeStatus.pending) {
+        _showMessage('This trade is ${status.label.toLowerCase()} now.');
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      debugPrint('Verify screen refresh failed: $e');
+    }
   }
 
   /// Sends the typed code to the database. The database checks it against
@@ -134,8 +178,8 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     return PopScope(
       // Do not leave while the trade is being verified or cancelled.
       canPop: !_busy,
-      child: Scaffold(
-        appBar: const OmniAppBar(title: 'Verify items'),
+      child: OmniScaffold(
+        appBar: const OmniAppBar(title: Text('Verify items')),
         body: SafeArea(
           bottom: false,
           child: ListView(
@@ -146,6 +190,14 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
                 fromName: name,
                 photoUrl: widget.itemPhotoUrl,
               ),
+              if (_giverVerified) ...[
+                const SizedBox(height: AppSpacing.lg),
+                InfoBanner(
+                  icon: Icons.check_circle_outline_rounded,
+                  message: '$name has confirmed receiving your items.',
+                  highlighted: true,
+                ),
+              ],
               const SizedBox(height: AppSpacing.xl),
 
               // 1. My code, for the other person to read.

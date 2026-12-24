@@ -193,8 +193,8 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const OmniAppBar(title: 'Make an Offer'),
+    return OmniScaffold(
+      appBar: const OmniAppBar(title: Text('Make an Offer')),
       body: _buildBody(),
       bottomNavigationBar: _ContinueBar(
         enabled: _isAcceptable,
@@ -215,6 +215,7 @@ class _MakeOfferScreenState extends State<MakeOfferScreen> {
 
     return RefreshIndicator(
       onRefresh: _load,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.lg),

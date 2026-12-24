@@ -1,3 +1,4 @@
+// lib/widgets/common/common.dart
 export 'app_avatar.dart';
 export 'app_card.dart';
 export 'app_feedback.dart';
@@ -10,6 +11,7 @@ export 'item_photo.dart';
 export 'make_offer_bar.dart';
 export 'manufacture_year_dropdown.dart';
 export 'omni_app_bar.dart';
+export 'omni_hero.dart';
 export 'page_dots.dart';
 export 'photo_tiles.dart';
 export 'profile_button.dart';

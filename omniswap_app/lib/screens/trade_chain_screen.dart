@@ -8,6 +8,7 @@ import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/contact_section.dart';
 import 'offer_item_detail_screen.dart';
+import '../navigation/omni_nav.dart';
 
 /// The Trade Chain page for one cycle, shown before the proposal is sent.
 ///
@@ -109,8 +110,11 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
       messenger.showSnackBar(const SnackBar(
         content: Text('Trade proposed. Everyone in the chain must accept it.'),
       ));
-      navigator.popUntil((route) => route.isFirst);
-      navigator.pushNamed('/trades');
+      navigator.pushNamedAndRemoveUntil<Object?>(
+        '/trades',
+            (route) => route.isFirst,
+        arguments: OmniNav.tabArgument,
+      );
     } on CycleException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
@@ -144,8 +148,8 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
   Widget build(BuildContext context) {
     final count = widget.ring.length;
 
-    return Scaffold(
-      appBar: OmniAppBar(title: '$count-way trade'),
+    return OmniScaffold(
+      appBar: OmniAppBar(title: Text('$count-way trade')),
       body: _buildBody(),
       bottomNavigationBar: _buildBar(),
     );

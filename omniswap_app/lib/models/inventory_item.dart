@@ -12,6 +12,7 @@ class InventoryItem {
     required this.tradeId,
     required this.photoPaths,
     required this.urlByPath,
+    this.isHeld = false,
   });
 
   final String id;
@@ -35,6 +36,10 @@ class InventoryItem {
   /// Signed URL for each path that could be signed.
   final Map<String, String> urlByPath;
 
+  /// True while a pending offer or a proposed trade holds this item. The
+  /// other trader agreed to what they saw, so the content is frozen.
+  final bool isHeld;
+
   bool get inTrade => status == 'in_trade';
   bool get isPosted => postId != null;
 
@@ -44,17 +49,32 @@ class InventoryItem {
   /// An item can be offered to any post, unless a trade holds it.
   bool get canOffer => !inTrade;
 
-  /// Editing needs the item unposted and not in a trade.
-  bool get canEdit => !isPosted && !inTrade;
+  /// Editing needs the item unposted, not in a trade, and not held by an
+  /// offer or proposal. Matches the RLS policy and the database trigger.
+  bool get canEdit => !isPosted && !inTrade && !isHeld;
 
-  /// Deleting is allowed for a posted item, but not for one in a trade.
+  /// Deleting is allowed for a posted or held item, but not for one in a trade.
   bool get canDelete => !inTrade;
 
-  String get stateLabel => inTrade
-      ? 'In a trade'
-      : isPosted
-      ? 'In a post'
-      : 'Not posted yet';
+  /// Why editing is off, or null when the item can be edited.
+  String? get editLockReason {
+    if (inTrade) {
+      return 'This item is in a trade right now, so it cannot be edited.';
+    }
+    if (isPosted) return 'Remove the item from its post to edit it.';
+    if (isHeld) {
+      return 'This item is in a pending offer or a proposed trade. '
+          'You can edit it once that offer or trade ends.';
+    }
+    return null;
+  }
+
+  String get stateLabel {
+    if (inTrade) return 'In a trade';
+    if (isPosted) return 'In a post';
+    if (isHeld) return 'In an offer';
+    return 'Not posted yet';
+  }
 
   String? get coverUrl =>
       photoPaths.isEmpty ? null : urlByPath[photoPaths.first];
@@ -73,6 +93,7 @@ class InventoryItem {
       Map<String, dynamic> row,
       Map<String, String> urlByPath, {
         String? tradeId,
+        bool isHeld = false,
       }) {
     return InventoryItem(
       id: row['id'] as String,
@@ -85,6 +106,7 @@ class InventoryItem {
       tradeId: tradeId,
       photoPaths: photoPathsFrom(row),
       urlByPath: urlByPath,
+      isHeld: isHeld,
     );
   }
 }

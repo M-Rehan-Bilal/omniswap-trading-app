@@ -1,19 +1,22 @@
+// lib/screens/browse_screen.dart
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../models/post_listing.dart';
+import '../navigation/omni_nav.dart';
 import '../services/browse_service.dart';
-import '../services/profile_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
-import '../widgets/notifications/notification_bell.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'post_details_screen.dart';
 
 /// Room under the grid, so the last row clears the bottom bar.
 const double _bottomClearance = 110;
+
+/// How close to the end of the grid (in pixels) the next page starts loading.
+const double _loadAheadPx = 480;
 
 class BrowseScreen extends StatefulWidget {
   const BrowseScreen({super.key});
@@ -26,40 +29,58 @@ class _BrowseScreenState extends State<BrowseScreen> {
   static const Duration _searchDelay = Duration(milliseconds: 400);
 
   final BrowseService _service = BrowseService();
-  final ProfileService _profileService = ProfileService();
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scroll = ScrollController();
 
-  List<PostListing> _posts = [];
+  /// Posts shown so far, in database order.
+  final List<PostListing> _posts = [];
 
   /// Signed photo URLs, keyed by storage path.
-  Map<String, String> _urlByPath = {};
+  final Map<String, String> _urlByPath = {};
 
   bool _loading = true;
+  bool _loadingMore = false;
+  bool _loadMoreFailed = false;
+  bool _hasMore = false;
+  int _nextOffset = 0;
   String? _error;
+
   bool _newestFirst = true;
   Timer? _debounce;
-  int _requestId = 0;
 
-  String? _avatarUrl;
-  String _displayName = '';
+  /// Bumped on every fresh query, so late replies from an older query are ignored.
+  int _requestId = 0;
 
   @override
   void initState() {
     super.initState();
-    _load();
-    _loadProfile();
+    _scroll.addListener(_onScroll);
+    _reload();
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _load({bool showSpinner = true}) async {
+  // ---------------------------------------------------------------------------
+  // Loading
+  // ---------------------------------------------------------------------------
+
+  /// Starts again from the first page. Used by search, sort, pull-to-refresh
+  /// and the retry button. The list stays on screen until new results arrive.
+  Future<void> _reload() async {
     final id = ++_requestId;
-    if (showSpinner) setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadingMore = false;
+      _loadMoreFailed = false;
+      _error = null;
+    });
 
     try {
       final page = await _service.fetchPage(
@@ -68,33 +89,100 @@ class _BrowseScreenState extends State<BrowseScreen> {
       );
       if (!mounted || id != _requestId) return;
       setState(() {
-        _posts = page.posts;
-        _urlByPath = page.urlByPath;
-        _error = null;
-        _loading = false;
+        _posts
+          ..clear()
+          ..addAll(page.posts);
+        _urlByPath
+          ..clear()
+          ..addAll(page.urlByPath);
+        _hasMore = page.hasMore;
+        _nextOffset = page.nextOffset;
       });
+      _fillIfShort();
     } catch (e) {
       debugPrint('Browse load failed: $e');
       if (!mounted || id != _requestId) return;
-      setState(() {
-        _error = 'Could not load items.';
-        _loading = false;
-      });
+      if (_posts.isEmpty) {
+        setState(() => _error = 'Could not load items.');
+      } else {
+        showAppMessage(
+          context,
+          'Could not refresh items. Pull down to try again.',
+          kind: AppMessageKind.error,
+        );
+      }
+    } finally {
+      if (mounted && id == _requestId) setState(() => _loading = false);
     }
   }
 
-  Future<void> _loadProfile() async {
+  /// Adds the next page to the end of the list.
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasMore) return;
+
+    final id = _requestId;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreFailed = false;
+    });
+
     try {
-      final profile = await _profileService.fetchMyProfile();
-      if (!mounted) return;
+      final page = await _service.fetchPage(
+        search: _searchController.text,
+        newestFirst: _newestFirst,
+        offset: _nextOffset,
+      );
+      if (!mounted || id != _requestId) return;
+
+      // A post can appear on two pages if it was added while scrolling.
+      final known = {for (final post in _posts) post.postId};
       setState(() {
-        _avatarUrl = profile.avatarUrl;
-        _displayName = profile.displayName;
+        for (final post in page.posts) {
+          if (known.add(post.postId)) _posts.add(post);
+        }
+        _urlByPath.addAll(page.urlByPath);
+        _hasMore = page.hasMore;
+        _nextOffset = page.nextOffset;
       });
-    } catch (_) {
-      // Keep the default avatar if the profile can't be loaded.
+      _fillIfShort();
+    } catch (e) {
+      debugPrint('Browse load more failed: $e');
+      if (!mounted || id != _requestId) return;
+      setState(() => _loadMoreFailed = true);
+    } finally {
+      if (mounted && id == _requestId) {
+        setState(() => _loadingMore = false);
+      }
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Paging triggers
+  // ---------------------------------------------------------------------------
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (position.pixels >= position.maxScrollExtent - _loadAheadPx) {
+      _loadMore();
+    }
+  }
+
+  /// When a page does not fill the screen, the user cannot scroll to trigger
+  /// the next one. This loads it straight away, but only after a successful
+  /// page, so a failing request cannot loop.
+  void _fillIfShort() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_hasMore || _loading || _loadingMore) return;
+      if (_loadMoreFailed) return;
+      if (!_scroll.hasClients) return;
+      if (_scroll.position.maxScrollExtent <= _loadAheadPx) _loadMore();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Controls
+  // ---------------------------------------------------------------------------
 
   String? _urlFor(PostListing post) {
     final path = post.coverPath;
@@ -104,20 +192,20 @@ class _BrowseScreenState extends State<BrowseScreen> {
   void _onSearchChanged(String _) {
     setState(() {});
     _debounce?.cancel();
-    _debounce = Timer(_searchDelay, () => _load());
+    _debounce = Timer(_searchDelay, _reload);
   }
 
   void _clearSearch() {
     _debounce?.cancel();
     _searchController.clear();
     setState(() {});
-    _load();
+    _reload();
   }
 
   void _onSortChanged(bool? value) {
     if (value == null || value == _newestFirst) return;
     setState(() => _newestFirst = value);
-    _load();
+    _reload();
   }
 
   void _openPost(PostListing post) {
@@ -130,45 +218,25 @@ class _BrowseScreenState extends State<BrowseScreen> {
   }
 
   void _onTab(OmniTab tab) {
-    switch (tab) {
-      case OmniTab.home:
-        Navigator.popUntil(context, (route) => route.isFirst);
-        break;
-      case OmniTab.browse:
-        break;
-      case OmniTab.inventory:
-        Navigator.pushReplacementNamed(context, '/inventory');
-        break;
-      case OmniTab.trades:
-        Navigator.pushReplacementNamed(context, '/trades');
-        break;
-    }
+    OmniNav.goToTab(context, tab, current: OmniTab.browse);
   }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: OmniAppBar(
-        brand: true,
-        automaticallyImplyLeading: false,
-        actions: [
-          const NotificationBell(),
-          const ThemeToggleButton(),
-          ProfileButton(
-            name: _displayName,
-            url: _avatarUrl,
-            onTap: () => Navigator.pushNamed(context, '/profile')
-                .then((_) => _loadProfile()),
-          ),
-        ],
-      ),
+    return OmniScaffold(
+      appBar: const OmniAppBar(title: Text('Browse'), isRoot: true),
       body: Column(
         children: [
           _buildSearchField(),
           _buildSortRow(),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => _load(showSpinner: false),
+              onRefresh: _reload,
+              edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
               child: _buildContent(),
             ),
           ),
@@ -190,7 +258,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        AppSpacing.md,
+        AppSpacing.lg,
         AppSpacing.lg,
         AppSpacing.xs,
       ),
@@ -200,7 +268,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
         onChanged: _onSearchChanged,
         onSubmitted: (_) {
           _debounce?.cancel();
-          _load();
+          _reload();
         },
         onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
         decoration: InputDecoration(
@@ -253,9 +321,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
       return _scrollableMessage(const CircularProgressIndicator());
     }
 
-    if (_error != null && _posts.isEmpty) {
+    final error = _error;
+    if (error != null && _posts.isEmpty) {
       return _scrollableMessage(
-        ErrorState(message: _error!, onRetry: () => _load()),
+        ErrorState(message: error, onRetry: _reload),
       );
     }
 
@@ -263,7 +332,9 @@ class _BrowseScreenState extends State<BrowseScreen> {
       final searching = _searchController.text.trim().isNotEmpty;
       return _scrollableMessage(
         EmptyState(
-          icon: searching ? Icons.search_off_rounded : Icons.inventory_2_outlined,
+          icon: searching
+              ? Icons.search_off_rounded
+              : Icons.inventory_2_outlined,
           message: searching
               ? 'No items match your search'
               : 'No items posted yet',
@@ -272,6 +343,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     }
 
     return CustomScrollView(
+      controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
@@ -280,7 +352,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
             AppSpacing.lg,
             AppSpacing.sm,
             AppSpacing.lg,
-            _bottomClearance,
+            0,
           ),
           sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -300,8 +372,52 @@ class _BrowseScreenState extends State<BrowseScreen> {
             },
           ),
         ),
+        SliverToBoxAdapter(child: _buildFooter()),
+        const SliverToBoxAdapter(child: SizedBox(height: _bottomClearance)),
       ],
     );
+  }
+
+  /// The end of the list: a spinner while a page loads, a retry when a page
+  /// fails, or a closing line when every item has been shown.
+  Widget _buildFooter() {
+    final texts = context.texts;
+    final muted = context.colors.onSurfaceVariant;
+
+    if (_loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_loadMoreFailed) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+        child: Column(
+          children: [
+            Text(
+              'Could not load more items.',
+              style: texts.bodySmall?.copyWith(color: muted),
+            ),
+            TextButton(onPressed: _loadMore, child: const Text('Retry')),
+          ],
+        ),
+      );
+    }
+
+    if (!_hasMore) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+        child: Text(
+          'You have seen every item for now.',
+          textAlign: TextAlign.center,
+          style: texts.bodySmall?.copyWith(color: muted),
+        ),
+      );
+    }
+
+    return const SizedBox(height: AppSpacing.lg);
   }
 
   /// A centered message that still supports pull-to-refresh.

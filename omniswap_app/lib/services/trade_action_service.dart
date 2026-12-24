@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/trade_summary.dart';
+
 /// An error the user can read. The message is shown as-is.
 class TradeActionException implements Exception {
   const TradeActionException(this.message);
@@ -65,6 +67,45 @@ class TradeActionService {
     } on PostgrestException catch (e) {
       throw TradeActionException(_messageFor(e));
     }
+  }
+
+  /// The current status of a trade, read fresh from the database.
+  Future<TradeStatus> fetchStatus(String tradeId) async {
+    try {
+      final row = await _client
+          .from('trades')
+          .select('status')
+          .eq('id', tradeId)
+          .single();
+      return TradeStatus.fromDb(row['status'] as String);
+    } on PostgrestException catch (e) {
+      throw TradeActionException(_messageFor(e));
+    }
+  }
+
+  /// Calls [onChange] whenever this trade's row changes. Every acceptance,
+  /// verification and status change touches the row, so both participants
+  /// hear about each step at once. Stop with [stopWatching].
+  RealtimeChannel watchTrade(String tradeId, void Function() onChange) {
+    return _client
+        .channel('trade-$tradeId-${DateTime.now().microsecondsSinceEpoch}')
+        .onPostgresChanges(
+      event: PostgresChangeEvent.update,
+      schema: 'public',
+      table: 'trades',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'id',
+        value: tradeId,
+      ),
+      callback: (_) => onChange(),
+    )
+        .subscribe();
+  }
+
+  /// Removes a channel made by [watchTrade].
+  Future<void> stopWatching(RealtimeChannel channel) async {
+    await _client.removeChannel(channel);
   }
 
   /// Errors raised by our SQL functions (code P0001) carry readable messages.

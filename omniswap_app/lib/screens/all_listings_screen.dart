@@ -32,8 +32,8 @@ class AllListingsScreen extends StatelessWidget {
     final muted = context.colors.onSurfaceVariant;
     final count = matches.length;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
+    return OmniScaffold(
+      appBar: OmniAppBar(title: Text(title)),
       body: matches.isEmpty
           ? const Center(
         child: EmptyState(

@@ -53,15 +53,15 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   bool _saving = false;
   bool _deleting = false;
 
-  /// Editing needs the item unposted and not in a trade.
+  /// Editing needs the item unposted, not in a trade, and not held by an
+  /// offer or proposed trade.
   bool get _editLocked => !widget.item.canEdit;
 
   /// Deleting is allowed for a posted item, but not for one in a trade.
   bool get _deleteLocked => !widget.item.canDelete;
 
-  String get _editLockMessage => widget.item.inTrade
-      ? 'This item is in a trade right now, so it cannot be edited.'
-      : 'Remove the item from its post to edit it.';
+  String get _editLockMessage =>
+      widget.item.editLockReason ?? 'This item cannot be edited right now.';
 
   @override
   void initState() {
@@ -109,6 +109,30 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       _photoIndex = 0;
       _editing = false;
     });
+  }
+
+  /// Opens the full-screen viewer at the photo that was tapped. Only photos
+  /// whose signed URL loaded can be shown, so the index is mapped onto them.
+  void _openViewer(int index) {
+    final tapped = _photos[index];
+    final urls = [
+      for (final photo in _photos)
+        if (photo.url != null) photo.url!,
+    ];
+    final tappedUrl = tapped.url;
+    if (urls.isEmpty || tappedUrl == null) return;
+
+    final initial = urls.indexOf(tappedUrl);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PhotoViewerScreen(
+          urls: urls,
+          initialIndex: initial < 0 ? 0 : initial,
+        ),
+      ),
+    );
   }
 
   Future<void> _addPhoto() async {
@@ -179,6 +203,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
       if (!mounted) return;
       Navigator.pop(context, ItemDetailsOutcome.updated);
+    } on ItemException catch (e) {
+      _showMessage(e.message);
     } catch (_) {
       _showMessage('Could not save changes. Please try again.');
     } finally {
@@ -196,7 +222,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       title: 'Delete this item?',
       message: widget.item.isPosted
           ? '"${widget.item.title}" will be removed from its post and deleted. '
-          'This cannot be undone.'
+          'Its pending offers are cancelled. This cannot be undone.'
+          : widget.item.isHeld
+          ? '"${widget.item.title}" will be deleted, and the pending offers '
+          'that use it are cancelled. This cannot be undone.'
           : '"${widget.item.title}" will be deleted. This cannot be undone.',
       confirmLabel: 'Delete',
       destructive: true,
@@ -221,9 +250,9 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   Widget build(BuildContext context) {
     final canEdit = _editing && !_saving;
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: OmniAppBar(
-        title: _editing ? 'Edit Item' : 'Item Details',
+        title: Text(_editing ? 'Edit Item' : 'Item Details'),
         actions: [
           if (!_editing && !_editLocked)
             TextButton(onPressed: _startEditing, child: const Text('Edit')),
@@ -309,8 +338,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     return _editing ? _buildPhotoEditor(canEdit) : _buildCarousel();
   }
 
-  /// View mode: a large swipeable carousel with dots. Tapping a photo, or
-  /// the counter, opens it full screen, the same as on the other item pages.
+  /// View mode: a swipeable carousel with dots. Tap a photo, or the counter,
+  /// to open it full screen, the same as on the other item pages.
   Widget _buildCarousel() {
     final hasPhotos = _photos.isNotEmpty;
 
@@ -323,21 +352,20 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
             width: double.infinity,
             child: Stack(
               children: [
-                if (!hasPhotos)
-                  const ItemPhoto(url: null, iconSize: 56)
-                else
-                  PageView.builder(
-                    itemCount: _photos.length,
-                    onPageChanged: (index) =>
-                        setState(() => _photoIndex = index),
-                    itemBuilder: (_, index) => GestureDetector(
-                      onTap: () => _openViewer(index),
-                      child: ItemPhoto(
-                        url: _photos[index].url,
-                        iconSize: 56,
-                      ),
+                hasPhotos
+                    ? PageView.builder(
+                  itemCount: _photos.length,
+                  onPageChanged: (index) =>
+                      setState(() => _photoIndex = index),
+                  itemBuilder: (_, index) => GestureDetector(
+                    onTap: () => _openViewer(index),
+                    child: ItemPhoto(
+                      url: _photos[index].url,
+                      iconSize: 56,
                     ),
                   ),
+                )
+                    : const ItemPhoto(url: null, iconSize: 56),
                 if (hasPhotos)
                   Positioned(
                     bottom: AppSpacing.md,

@@ -69,9 +69,13 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     final colors = context.colors;
     final description = item.description.trim();
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: OmniAppBar(
-        title: item.title,
+        title: Text(
+          item.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           if (post.isBundle)
             Padding(

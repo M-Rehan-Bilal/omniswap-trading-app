@@ -94,11 +94,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const OmniAppBar(
-        title: 'Complete your profile',
-        actions: [ThemeToggleButton()],
-      ),
+    return OmniScaffold(
+      appBar: const OmniAppBar(title: Text('Complete your profile')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Form(

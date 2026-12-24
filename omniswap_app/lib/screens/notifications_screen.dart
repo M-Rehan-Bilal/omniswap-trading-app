@@ -33,7 +33,7 @@ class NotificationsScreen extends StatefulWidget {
 
 enum _Filter { all, unread }
 
-enum _Menu { clearRead }
+enum _Menu { markAllRead, clearRead }
 
 enum _Action { open, toggleRead, delete }
 
@@ -279,32 +279,40 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       builder: (context, _) {
         final unread = _store.unreadCount;
 
-        return Scaffold(
+        return OmniScaffold(
           appBar: OmniAppBar(
-            title: 'Notifications',
+            title: const Text('Notifications'),
             actions: [
-              if (unread > 0)
-                TextButton(
-                  onPressed: _markAllRead,
-                  child: const Text('Mark all read'),
-                ),
               PopupMenuButton<_Menu>(
                 tooltip: 'More',
                 icon: const Icon(Icons.more_vert_rounded),
-                onSelected: (_) => _clearRead(),
-                itemBuilder: (_) => [
-                  PopupMenuItem<_Menu>(
-                    value: _Menu.clearRead,
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_sweep_outlined,
-                            color: context.colors.onSurfaceVariant),
-                        const SizedBox(width: AppSpacing.md),
-                        const Text('Clear read'),
-                      ],
+                onSelected: _onMenu,
+                itemBuilder: (menuContext) {
+                  final muted = menuContext.colors.onSurfaceVariant;
+                  return [
+                    PopupMenuItem<_Menu>(
+                      value: _Menu.markAllRead,
+                      enabled: unread > 0,
+                      child: Row(
+                        children: [
+                          Icon(Icons.done_all_rounded, color: muted),
+                          const SizedBox(width: AppSpacing.md),
+                          const Text('Mark all read'),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    PopupMenuItem<_Menu>(
+                      value: _Menu.clearRead,
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_sweep_outlined, color: muted),
+                          const SizedBox(width: AppSpacing.md),
+                          const Text('Clear read'),
+                        ],
+                      ),
+                    ),
+                  ];
+                },
               ),
             ],
           ),
@@ -312,6 +320,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         );
       },
     );
+  }
+
+  void _onMenu(_Menu item) {
+    switch (item) {
+      case _Menu.markAllRead:
+        _markAllRead();
+      case _Menu.clearRead:
+        _clearRead();
+    }
   }
 
   Widget _buildBody(int unread) {
@@ -328,6 +345,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     return RefreshIndicator(
       onRefresh: _store.reload,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_colors.dart';
 import 'app_dimensions.dart';
@@ -8,8 +9,12 @@ import 'app_text_styles.dart';
 import 'package:flutter/services.dart';
 
 /// Builds the app's light and dark ThemeData. This is the only place that
-/// styles buttons, inputs, app bars, sheets, dialogs and snack bars.
+/// styles buttons, inputs, app bars, tabs, sheets, dialogs and snack bars.
 /// Screens inherit all of it, so they work in both modes unchanged.
+///
+/// The app bar and tab bar use the same navy header as the Home screen in
+/// both modes. Set colours here, never on a single screen, so every header
+/// in the app stays the same.
 abstract final class AppTheme {
   static final ThemeData light = _build(_lightScheme, AppSemanticColors.light);
   static final ThemeData dark = _build(_darkScheme, AppSemanticColors.dark);
@@ -84,6 +89,10 @@ abstract final class AppTheme {
     RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg));
     const buttonMinSize = Size.fromHeight(AppSizes.buttonHeight);
 
+    // Header colours, shared by every app bar and tab bar. The same navy
+    // block as the Home screen, in both modes.
+    final onHeader = semantic.onMedia;
+
     return ThemeData(
       useMaterial3: true,
       brightness: scheme.brightness,
@@ -100,24 +109,28 @@ abstract final class AppTheme {
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: semantic.heroStart,
-        foregroundColor: semantic.onMedia,
+        foregroundColor: onHeader,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        toolbarHeight: 60,
+        titleTextStyle:
+        textTheme.titleLarge?.copyWith(color: onHeader),
+        iconTheme: IconThemeData(color: onHeader),
+        actionsIconTheme: IconThemeData(color: onHeader),
+        // Light status bar icons, because the header is always dark.
         systemOverlayStyle: SystemUiOverlayStyle.light,
-        titleTextStyle: textTheme.titleLarge?.copyWith(color: semantic.onMedia),
-        iconTheme: IconThemeData(color: semantic.onMedia),
-        actionsIconTheme: IconThemeData(color: semantic.onMedia),
       ),
+      // Tabs that sit in an app bar. The selected tab is white, the others
+      // are faded white, and the indicator is the brand yellow.
       tabBarTheme: TabBarThemeData(
-        labelColor: semantic.onMedia,
-        unselectedLabelColor: semantic.onMedia.withValues(alpha: 0.7),
+        labelColor: onHeader,
+        unselectedLabelColor: onHeader.withValues(alpha: 0.7),
+        labelStyle: textTheme.titleSmall,
+        unselectedLabelStyle: textTheme.titleSmall,
         indicatorColor: scheme.secondary,
         indicatorSize: TabBarIndicatorSize.label,
         dividerColor: Colors.transparent,
-        labelStyle: textTheme.labelLarge,
       ),
       // Primary action: yellow with dark text, in both modes.
       elevatedButtonTheme: ElevatedButtonThemeData(

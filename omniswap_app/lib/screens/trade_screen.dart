@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -53,10 +54,31 @@ class _TradeScreenState extends State<TradeScreen> {
   /// The rating prompt opens at most once per visit.
   bool _ratingOffered = false;
 
+  RealtimeChannel? _watch;
+  Timer? _refreshDebounce;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _watch = _trades.watchTrade(widget.tradeId, _onRemoteChange);
+  }
+
+  @override
+  void dispose() {
+    _refreshDebounce?.cancel();
+    final watch = _watch;
+    if (watch != null) unawaited(_trades.stopWatching(watch));
+    super.dispose();
+  }
+
+  /// Someone accepted, verified, or the trade ended. Bursts of changes are
+  /// merged into one reload.
+  void _onRemoteChange() {
+    _refreshDebounce?.cancel();
+    _refreshDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _load();
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -276,6 +298,7 @@ class _TradeScreenState extends State<TradeScreen> {
           tradeId: widget.tradeId,
           itemTitles: [for (final e in incoming) e.item.title],
           itemPhotoUrl: incoming.first.item.coverUrl,
+          giverId: data.giverId ?? '',
           fromName: data.nameOf(data.giverId),
           myCode: data.code,
         ),
@@ -306,8 +329,8 @@ class _TradeScreenState extends State<TradeScreen> {
   Widget build(BuildContext context) {
     final data = _data;
 
-    return Scaffold(
-      appBar: const OmniAppBar(title: 'Trade'),
+    return OmniScaffold(
+      appBar: const OmniAppBar(title: Text('Trade')),
       body: _buildBody(data),
       bottomNavigationBar: data == null ? null : _buildBar(data),
     );
@@ -326,6 +349,7 @@ class _TradeScreenState extends State<TradeScreen> {
 
     return RefreshIndicator(
       onRefresh: _load,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.lg),

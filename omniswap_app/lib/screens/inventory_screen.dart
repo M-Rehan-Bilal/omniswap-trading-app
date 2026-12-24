@@ -1,10 +1,13 @@
+// lib/screens/inventory_screen.dart
 import 'package:flutter/material.dart';
 
 import '../models/inventory_item.dart';
+import '../navigation/omni_nav.dart';
 import '../services/item_service.dart';
 import '../services/post_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
+import '../widgets/inventory/create_post_card.dart';
 import '../widgets/listing_card.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'add_item_screen.dart';
@@ -317,19 +320,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   void _onTab(OmniTab tab) {
-    switch (tab) {
-      case OmniTab.home:
-        Navigator.pop(context);
-        break;
-      case OmniTab.browse:
-        Navigator.pushNamed(context, '/browse');
-        break;
-      case OmniTab.inventory:
-        break;
-      case OmniTab.trades:
-        Navigator.pushNamed(context, '/trades');
-        break;
-    }
+    OmniNav.goToTab(context, tab, current: OmniTab.inventory);
   }
 
   // ---------------------------------------------------------------------------
@@ -338,23 +329,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: OmniAppBar(
-        brand: true,
-        automaticallyImplyLeading: false,
-        actions: [
-          const NotificationBell(),
-          const ThemeToggleButton(),
-          ProfileButton(
-            name: _displayName,
-            url: _avatarUrl,
-            onTap: () => Navigator.pushNamed(context, '/profile')
-                .then((_) => _loadProfile()),
-          ),
-        ],
-      ),
+    return OmniScaffold(
+      appBar: const OmniAppBar(title: Text('My Inventory'), isRoot: true),
       body: RefreshIndicator(
         onRefresh: _load,
+        edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
@@ -405,6 +384,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Widget _buildHeader() {
     final count = _items.length;
+    final texts = context.texts;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -417,14 +397,25 @@ class _InventoryScreenState extends State<InventoryScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
         ],
-        _PostEntryCard(
+        CreatePostCard(
           unpostedCount: _unpostedCount,
           onTap: () => _openPost(),
         ),
         const SizedBox(height: AppSpacing.xl),
-        Text(
-          '$count ${count == 1 ? 'item' : 'items'}',
-          style: context.texts.titleSmall,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$count ${count == 1 ? 'item' : 'items'}',
+                style: texts.titleSmall,
+              ),
+            ),
+            if (_unpostedCount > 0)
+              StatusChip(
+                label: '$_unpostedCount not posted',
+                tone: ChipTone.primary,
+              ),
+          ],
         ),
         const SizedBox(height: AppSpacing.md),
       ],
@@ -442,7 +433,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     if (_error != null && _items.isEmpty) {
       return SliverFillRemaining(
         hasScrollBody: false,
-        child: ErrorState(message: _error!, onRetry: () => _load()),
+        child: ErrorState(message: _error!, onRetry: _load),
       );
     }
 
@@ -478,72 +469,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
 // -----------------------------------------------------------------------------
 // Small widgets
 // -----------------------------------------------------------------------------
-
-/// The entry point for posting. Opens the Post an Item screen.
-class _PostEntryCard extends StatelessWidget {
-  const _PostEntryCard({required this.unpostedCount, required this.onTap});
-
-  final int unpostedCount;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final texts = context.texts;
-    final enabled = unpostedCount > 0;
-
-    final subtitle = !enabled
-        ? 'Add an item first to create a post'
-        : unpostedCount == 1
-        ? 'Post this item, and choose what you want back'
-        : 'Bundle items together and choose what you want back';
-
-    return AppCard(
-      onTap: enabled ? onTap : null,
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: enabled ? colors.secondary : colors.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Icon(
-              Icons.storefront_outlined,
-              color: enabled ? colors.onSecondary : colors.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Create a post',
-                  style: texts.titleMedium?.copyWith(
-                    color: enabled ? colors.onSurface : colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: texts.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          Icon(
-            Icons.chevron_right_rounded,
-            color: enabled ? colors.primary : colors.onSurfaceVariant,
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// Confirms that an item was added or a post was created or removed.
 class _AddedBanner extends StatelessWidget {
