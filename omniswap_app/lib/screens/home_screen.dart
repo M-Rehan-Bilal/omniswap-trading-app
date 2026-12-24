@@ -1,21 +1,21 @@
+// lib/screens/home_screen.dart
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../controllers/profile_avatar_controller.dart';
 import '../models/inventory_item.dart';
 import '../models/offer_summary.dart';
 import '../models/post_listing.dart';
 import '../models/trade_match.dart';
+import '../navigation/omni_nav.dart';
 import '../services/item_service.dart';
 import '../services/notifications_service.dart';
 import '../services/offers_service.dart';
-import '../services/profile_service.dart';
 import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
 import '../theme/theme.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
-import '../widgets/notifications/notification_bell.dart';
 import '../widgets/omni_bottom_bar.dart';
 import 'all_listings_screen.dart';
 import 'offer_details_screen.dart';
@@ -72,7 +72,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final TradeService _service = TradeService();
   final ItemService _itemService = ItemService();
-  final ProfileService _profileService = ProfileService();
   final TextEditingController _wantController = TextEditingController();
 
   /// The last successful read. Null until the first load finishes.
@@ -93,16 +92,15 @@ class _HomeScreenState extends State<HomeScreen> {
   String _resultsTitle = '';
   List<TradeMatch> _results = [];
 
-  // Profile
-  String? _avatarUrl;
-  String _displayName = '';
-
   // Offers made to me that are still waiting for my answer.
   final OffersService _offersService = OffersService();
   List<OfferSummary> _receivedOffers = [];
   bool _loadingOffers = true;
   bool _offersFailed = false;
   int _offersRequest = 0;
+
+  // Counts and trends for the hero, insights, badges and progress.
+  HomeSummary? _summary;
 
   // Live updates: a new offer notice means the offers list may have changed.
   final NotificationsController _notices = NotificationsController.instance;
@@ -112,30 +110,26 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _loadListings();
-    _loadProfile();
     _loadReceivedOffers();
+    _loadSummary();
+    ProfileAvatarController.instance.ensureLoaded();
+    ProfileAvatarController.instance.addListener(_onProfileChanged);
     _notices.ensureStarted();
     _notices.addListener(_onNoticesChanged);
   }
 
   @override
   void dispose() {
+    ProfileAvatarController.instance.removeListener(_onProfileChanged);
     _notices.removeListener(_onNoticesChanged);
     _wantController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadProfile() async {
-    try {
-      final profile = await _profileService.fetchMyProfile();
-      if (!mounted) return;
-      setState(() {
-        _avatarUrl = profile.avatarUrl;
-        _displayName = profile.displayName;
-      });
-    } catch (_) {
-      // Keep the default avatar if the profile can't be loaded.
-    }
+  /// The greeting follows the shared profile, so a name change made on Edit
+  /// profile shows here straight away.
+  void _onProfileChanged() {
+    if (mounted) setState(() {});
   }
 
   // ---------------------------------------------------------------------------
@@ -165,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// "Eesha Rehan" becomes "Eesha". Empty until the profile loads.
   String get _firstName {
-    final name = _displayName.trim();
+    final name = ProfileAvatarController.instance.displayName.trim();
     return name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
   }
 
@@ -258,9 +252,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Loads the counts and trends for the hero, insights, badges and progress.
+  /// A failure keeps the last values on screen.
+  Future<void> _loadSummary() async {
+    try {
+      final summary = await _service.fetchHomeSummary();
+      if (!mounted) return;
+      setState(() => _summary = summary);
+    } catch (e) {
+      debugPrint('Home summary load failed: $e');
+    }
+  }
+
   /// Reloads everything on Home that depends on other screens.
   Future<void> _refreshAll() async {
-    await Future.wait([_loadListings(), _loadReceivedOffers()]);
+    await Future.wait([
+      _loadListings(),
+      _loadReceivedOffers(),
+      _loadSummary(),
+    ]);
   }
 
   /// Waits for a screen opened from Home to close, then refreshes Home.
@@ -396,6 +406,14 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// Fills the "I want" field from a trending item. The user still picks
+  /// one of their own items and taps Find trade.
+  void _useTrendingWant(String label) {
+    _wantController.text = label;
+    _wantController.selection = TextSelection.collapsed(offset: label.length);
+    _showMessage('Pick one of your items, then tap Find trade.');
+  }
+
   /// Opens the product page of a direct match. Making an offer happens there.
   void _openPost(PostListing post) {
     _refreshAfter(Navigator.push(
@@ -452,24 +470,19 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
+  /// Bottom-bar tabs. Home stays at the bottom of the stack, and the other
+  /// tabs replace each other, so the stack never grows. Coming back to Home
+  /// refreshes it.
   void _onTab(OmniTab tab) {
-    switch (tab) {
-      case OmniTab.home:
-        break;
-      case OmniTab.browse:
-        _refreshAfter(Navigator.pushNamed(context, '/browse'));
-        break;
-      case OmniTab.inventory:
-        _refreshAfter(Navigator.pushNamed(context, '/inventory'));
-        break;
-      case OmniTab.trades:
-        _refreshAfter(Navigator.pushNamed(context, '/trades'));
-        break;
-    }
+    if (tab == OmniTab.home) return;
+    _refreshAfter(OmniNav.goToTab(context, tab, current: OmniTab.home));
   }
 
-  void _addItem() =>
-      _refreshAfter(Navigator.pushNamed(context, '/add-item'));
+  void _addItem() => _refreshAfter(Navigator.pushNamed(context, '/add-item'));
+
+  /// "View all offers" and "Open Trades". This is a push from Home, so the
+  /// Trades screen shows a back arrow to return here.
+  void _openTrades() => _refreshAfter(Navigator.pushNamed(context, '/trades'));
 
   // ---------------------------------------------------------------------------
   // Build
@@ -477,36 +490,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = context.semantic;
-    final onHero = semantic.onMedia;
-
     return Scaffold(
-      appBar: AppBar(
-        // Same colour as the top of the header, so the bar and the header
-        // read as one block.
-        backgroundColor: semantic.heroStart,
-        foregroundColor: onHero,
-        // The theme's appBarTheme sets an icon colour (onSurface), which beats
-        // foregroundColor. In light mode that is dark ink on the navy header,
-        // so set the icon colour here too.
-        iconTheme: IconThemeData(color: onHero),
-        actionsIconTheme: IconThemeData(color: onHero),
-        systemOverlayStyle: SystemUiOverlayStyle.light,
-        title: Text(
-          'OmniSwap',
-          style: context.texts.titleLarge?.copyWith(color: onHero),
-        ),
-        actions: [
-          const NotificationBell(),
-          const ThemeToggleButton(),
-          IconButton(
-            tooltip: 'Profile',
-            onPressed: () => Navigator.pushNamed(context, '/profile')
-                .then((_) => _loadProfile()),
-            icon: AppAvatar(name: _displayName, url: _avatarUrl, radius: 16),
-          ),
-        ],
-      ),
+      appBar: const OmniAppBar(title: Text('OmniSwap'), isRoot: true),
       body: RefreshIndicator(
         onRefresh: _refreshAll,
         child: SingleChildScrollView(
@@ -515,12 +500,14 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _HomeHeader(firstName: _firstName),
+              _HomeHero(firstName: _firstName, summary: _summary),
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _InsightStrip(summary: _summary),
+                    const SizedBox(height: AppSpacing.xl),
                     _buildSwapCard(),
 
                     // Results appear only after Find Trade has run.
@@ -537,6 +524,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         onMatchTap: _openMatch,
                       ),
                     ],
+
+                    const SizedBox(height: AppSpacing.xl),
+                    _TrendingSection(
+                      items: _summary?.trending ?? const [],
+                      onTap: _useTrendingWant,
+                    ),
 
                     const SizedBox(height: AppSpacing.xl),
                     SectionHeader(
@@ -569,11 +562,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           ? null
                           : 'Waiting for your answer',
                       actionLabel: _receivedOffers.isEmpty ? null : 'See all',
-                      onAction: () =>
-                          _refreshAfter(Navigator.pushNamed(context, '/trades')),
+                      onAction: _openTrades,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _buildOffersSection(),
+
+                    const SizedBox(height: AppSpacing.xl),
+                    _ProgressCard(summary: _summary, onTap: _openTrades),
+                    const SizedBox(height: AppSpacing.md),
+                    _BadgesCard(summary: _summary),
                   ],
                 ),
               ),
@@ -613,7 +610,7 @@ class _HomeScreenState extends State<HomeScreen> {
             : 'Offers on your posts show up here. '
             'You can also find them under Trades.',
         actionLabel: 'Open Trades',
-        onAction: () => _refreshAfter(Navigator.pushNamed(context, '/trades')),
+        onAction: _openTrades,
       );
     }
 
@@ -635,8 +632,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: () =>
-                  _refreshAfter(Navigator.pushNamed(context, '/trades')),
+              onPressed: _openTrades,
               child: Text('View all ${_receivedOffers.length} offers'),
             ),
           ),
@@ -750,19 +746,38 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 // -----------------------------------------------------------------------------
-// Header
+// Hero: greeting, a live line, and three stat tiles
 // -----------------------------------------------------------------------------
 
-/// Greeting in the hero gradient under the app bar.
-class _HomeHeader extends StatelessWidget {
-  const _HomeHeader({required this.firstName});
+class _HomeHero extends StatelessWidget {
+  const _HomeHero({required this.firstName, required this.summary});
 
   final String firstName;
+  final HomeSummary? summary;
+
+  /// One line that changes with what is happening, most urgent first.
+  static String _liveLine(HomeSummary? s) {
+    if (s == null) return 'What would you like to swap today?';
+    final demand = s.itemsInDemand;
+    if (demand > 0) {
+      return '$demand of your items ${demand == 1 ? 'is' : 'are'} wanted right now';
+    }
+    final offers = s.pendingReceived;
+    if (offers > 0) {
+      return '$offers ${offers == 1 ? 'offer is' : 'offers are'} waiting for your answer';
+    }
+    final traders = s.tradersInCity;
+    if (traders > 0) {
+      return '$traders ${traders == 1 ? 'trader' : 'traders'} near you have posts up';
+    }
+    return 'What would you like to swap today?';
+  }
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final onHero = context.semantic.onMedia;
+    final s = summary;
     final greeting = firstName.isEmpty ? 'Welcome back' : 'Hi, $firstName';
 
     return AppHero(
@@ -779,11 +794,346 @@ class _HomeHeader extends StatelessWidget {
           Text(greeting, style: texts.headlineMedium?.copyWith(color: onHero)),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'What would you like to swap today?',
+            _liveLine(s),
             style: texts.bodyMedium?.copyWith(
               color: onHero.withValues(alpha: 0.85),
             ),
           ),
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              Expanded(
+                child: _StatTile(
+                  icon: Icons.star_rounded,
+                  value: s == null ? '–' : s.rating.toStringAsFixed(1),
+                  label: 'Rating',
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _StatTile(
+                  icon: Icons.handshake_outlined,
+                  value: '${s?.completedTrades ?? 0}',
+                  label: 'Trades done',
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _StatTile(
+                  icon: Icons.sync_rounded,
+                  value: '${s?.activeTrades ?? 0}',
+                  label: 'In progress',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final onHero = context.semantic.onMedia;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: onHero.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: onHero),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            value,
+            style: texts.titleLarge?.copyWith(color: onHero),
+          ),
+          Text(
+            label,
+            style: texts.labelMedium?.copyWith(
+              color: onHero.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Insight strip: four numbers that change as the market changes
+// -----------------------------------------------------------------------------
+
+class _InsightStrip extends StatelessWidget {
+  const _InsightStrip({required this.summary});
+
+  final HomeSummary? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = summary;
+    String value(int? n) => s == null ? '–' : '${n ?? 0}';
+
+    final tiles = [
+      _InsightTile(
+        icon: Icons.fiber_new_rounded,
+        value: value(s?.newPosts24h),
+        label: 'new posts in 24h',
+      ),
+      _InsightTile(
+        icon: Icons.place_rounded,
+        value: value(s?.postsInCity),
+        label: 'posts near you',
+      ),
+      _InsightTile(
+        icon: Icons.local_fire_department_rounded,
+        value: value(s?.itemsInDemand),
+        label: 'of your items wanted',
+      ),
+      _InsightTile(
+        icon: Icons.inbox_rounded,
+        value: value(s?.pendingReceived),
+        label: 'offers for you',
+      ),
+    ];
+
+    return SizedBox(
+      height: 104,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        itemCount: tiles.length,
+        separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.md),
+        itemBuilder: (_, i) => tiles[i],
+      ),
+    );
+  }
+}
+
+class _InsightTile extends StatelessWidget {
+  const _InsightTile({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final colors = context.colors;
+
+    return SizedBox(
+      width: 150,
+      child: AppCard(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 22, color: colors.primary),
+            const Spacer(),
+            Text(value, style: texts.titleLarge),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: texts.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Trending: the most wanted items across OmniSwap
+// -----------------------------------------------------------------------------
+
+class _TrendingSection extends StatelessWidget {
+  const _TrendingSection({required this.items, required this.onTap});
+
+  final List<TrendingWant> items;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final colors = context.colors;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(
+          title: 'Trending right now',
+          subtitle: 'Most wanted across OmniSwap. Tap to search for it.',
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final want in items)
+              ActionChip(
+                avatar: Icon(
+                  Icons.local_fire_department_rounded,
+                  size: 18,
+                  color: colors.primary,
+                ),
+                label: Text('${want.label} · ${want.posts}'),
+                onPressed: () => onTap(want.label),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Progress and badges
+// -----------------------------------------------------------------------------
+
+/// Completed-trade milestones, in order. Each one is a badge.
+const List<(int, String)> _milestones = [
+  (1, 'First trade'),
+  (5, 'Five swaps'),
+  (10, 'Ten swaps'),
+];
+
+class _ProgressCard extends StatelessWidget {
+  const _ProgressCard({required this.summary, required this.onTap});
+
+  final HomeSummary? summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final colors = context.colors;
+    final s = summary;
+    final done = s?.completedTrades ?? 0;
+
+    (int, String)? next;
+    for (final milestone in _milestones) {
+      if (done < milestone.$1) {
+        next = milestone;
+        break;
+      }
+    }
+
+    return AppCard(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Your swap progress', style: texts.titleMedium),
+              ),
+              Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '${s?.activeTrades ?? 0} in progress · $done completed',
+            style: texts.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (next != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: LinearProgressIndicator(
+                value: (done / next.$1).clamp(0.0, 1.0).toDouble(),
+                minHeight: 8,
+                backgroundColor: colors.surfaceContainerHighest,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Next badge: ${next.$2} · $done of ${next.$1}',
+              style: texts.labelMedium,
+            ),
+          ] else
+            Text('Every badge earned. Keep swapping!', style: texts.labelMedium),
+        ],
+      ),
+    );
+  }
+}
+
+class _BadgesCard extends StatelessWidget {
+  const _BadgesCard({required this.summary});
+
+  final HomeSummary? summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = summary;
+    final badges = <(IconData, String)>[];
+
+    if (s != null) {
+      if (s.completedTrades >= 1) {
+        badges.add((Icons.emoji_events_outlined, 'First trade'));
+      }
+      if (s.completedTrades >= 5) {
+        badges.add((Icons.workspace_premium_outlined, 'Five swaps'));
+      }
+      if (s.completedTrades >= 10) {
+        badges.add((Icons.military_tech_outlined, 'Ten swaps'));
+      }
+      if (s.rating >= 4.5 && s.completedTrades >= 3) {
+        badges.add((Icons.star_rounded, 'Top rated'));
+      }
+      if (s.activeTrades >= 1) {
+        badges.add((Icons.sync_rounded, 'Trading now'));
+      }
+    }
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionLabel('Badges'),
+          const SizedBox(height: AppSpacing.md),
+          if (badges.isEmpty)
+            const InfoBanner(
+              icon: Icons.lock_outline_rounded,
+              message: 'Complete your first trade to earn a badge.',
+            )
+          else
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final badge in badges)
+                  StatusChip(
+                    label: badge.$2,
+                    icon: badge.$1,
+                    tone: ChipTone.primary,
+                  ),
+              ],
+            ),
         ],
       ),
     );

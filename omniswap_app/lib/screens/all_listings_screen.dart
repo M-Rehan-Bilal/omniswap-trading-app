@@ -33,7 +33,7 @@ class AllListingsScreen extends StatelessWidget {
     final count = matches.length;
 
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: OmniAppBar(title: Text(title)),
       body: matches.isEmpty
           ? const Center(
         child: EmptyState(

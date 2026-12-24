@@ -5,6 +5,7 @@ import '../models/post_details.dart';
 import '../services/offer_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
+import '../navigation/omni_nav.dart';
 
 /// Step 2 of making an offer: shows what you give and what you get,
 /// then sends the offer.
@@ -56,8 +57,11 @@ class _ReviewOfferScreenState extends State<ReviewOfferScreen> {
 
       // My Offers lives under the Trades tab. Go back to the root screen,
       // then open it.
-      navigator.popUntil((route) => route.isFirst);
-      navigator.pushNamed('/trades');
+      navigator.pushNamedAndRemoveUntil<Object?>(
+        '/trades',
+            (route) => route.isFirst,
+        arguments: OmniNav.tabArgument,
+      );
     } on OfferException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
@@ -86,7 +90,7 @@ class _ReviewOfferScreenState extends State<ReviewOfferScreen> {
       // Don't let the user leave while the offer is being sent.
       canPop: !_sending,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Review Offer')),
+        appBar: const OmniAppBar(title: Text('Review Offer')),
         body: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [

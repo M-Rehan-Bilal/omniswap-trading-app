@@ -2,21 +2,43 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/post_listing.dart';
 
-/// The posts for one browse page, plus the signed URL of each cover photo.
+/// One page of browse results, plus what the screen needs to load the next one.
 class BrowsePage {
-  const BrowsePage({required this.posts, required this.urlByPath});
+  const BrowsePage({
+    required this.posts,
+    required this.urlByPath,
+    required this.hasMore,
+    required this.nextOffset,
+  });
+
+  static const BrowsePage empty = BrowsePage(
+    posts: [],
+    urlByPath: {},
+    hasMore: false,
+    nextOffset: 0,
+  );
 
   final List<PostListing> posts;
 
   /// Signed URL for each cover photo path. Missing paths show a placeholder.
   final Map<String, String> urlByPath;
+
+  /// True when another page exists after this one.
+  final bool hasMore;
+
+  /// Offset to pass to the next fetchPage call.
+  final int nextOffset;
 }
 
+/// Reads browse pages through browse_post_ids() (Paging.txt). The database
+/// filters and orders the ids, so search covers every post, not only the
+/// ones already on screen. The function also hides the signed-in user's own
+/// posts and posts with no items.
 class BrowseService {
   BrowseService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
 
-  final SupabaseClient _client;
+  static const int pageSize = 20;
 
   static const String _imageBucket = 'item-images';
   static const int _signedUrlSeconds = 60 * 60;
@@ -26,53 +48,97 @@ class BrowseService {
       'item_images(position, storage_key)), '
       'wants(group_id, model_name, model_key)';
 
-  /// Active posts from other users, optionally filtered by [search].
+  final SupabaseClient _client;
+
+  /// One page of active posts from other users, starting at [offset].
   Future<BrowsePage> fetchPage({
     String search = '',
     bool newestFirst = true,
+    int offset = 0,
+    int limit = pageSize,
   }) async {
     final me = _client.auth.currentUser?.id;
-    if (me == null) return const BrowsePage(posts: [], urlByPath: {});
+    if (me == null) return BrowsePage.empty;
 
+    // One extra id tells us whether another page exists.
+    final ids = await _pageIds(
+      search: search,
+      newestFirst: newestFirst,
+      offset: offset,
+      limit: limit + 1,
+    );
+    final hasMore = ids.length > limit;
+    final pageIds = hasMore ? ids.sublist(0, limit) : ids;
+
+    if (pageIds.isEmpty) {
+      return BrowsePage(
+        posts: const [],
+        urlByPath: const {},
+        hasMore: false,
+        nextOffset: offset,
+      );
+    }
+
+    final posts = await _loadPosts(pageIds);
+    final urls = await _signPaths({
+      for (final post in posts)
+        if (post.coverPath != null) post.coverPath!,
+    });
+
+    return BrowsePage(
+      posts: posts,
+      urlByPath: urls,
+      hasMore: hasMore,
+      nextOffset: offset + pageIds.length,
+    );
+  }
+
+  /// Post ids for one page, in the order the database returns them.
+  Future<List<String>> _pageIds({
+    required String search,
+    required bool newestFirst,
+    required int offset,
+    required int limit,
+  }) async {
+    final raw = await _client.rpc('browse_post_ids', params: {
+      'p_search': search.trim(),
+      'p_newest': newestFirst,
+      'p_limit': limit,
+      'p_offset': offset,
+    });
+
+    return [
+      for (final row in (raw as List<dynamic>? ?? const <dynamic>[]))
+        _idOf(row),
+    ];
+  }
+
+  /// The function returns plain uuids. A table-shaped result is also accepted.
+  static String _idOf(Object? row) {
+    if (row is Map) return row.values.first as String;
+    return row as String;
+  }
+
+  /// Loads the full post rows for these ids. The filter on status matches the
+  /// database rule, and it covers a post removed after the id list was read.
+  Future<List<PostListing>> _loadPosts(List<String> ids) async {
     final rows = await _client
         .from('posts')
         .select(_select)
-        .eq('status', 'active')
-        .neq('owner_id', me)
-        .order('created_at', ascending: !newestFirst);
+        .inFilter('id', ids)
+        .eq('status', 'active');
 
-    var posts = [
-      for (final row in rows as List)
-        PostListing.fromRow(row as Map<String, dynamic>),
-    ].where((post) => post.items.isNotEmpty).toList();
-
-    final query = search.trim().toLowerCase();
-    if (query.isNotEmpty) {
-      posts = posts.where((post) => _matches(post, query)).toList();
+    final byId = <String, PostListing>{};
+    for (final row in rows as List) {
+      final post = PostListing.fromRow(row as Map<String, dynamic>);
+      if (post.items.isNotEmpty) byId[post.postId] = post;
     }
 
-    final paths = {
-      for (final post in posts)
-        if (post.coverPath != null) post.coverPath!,
-    };
-    final urls = await _signPaths(paths);
-
-    return BrowsePage(posts: posts, urlByPath: urls);
-  }
-
-  /// Searches every item's title and model, and every name in every
-  /// wanted entry, so a bundle can be found by any of its items.
-  static bool _matches(PostListing post, String query) {
-    for (final item in post.items) {
-      if (item.title.toLowerCase().contains(query)) return true;
-      if (item.modelName.toLowerCase().contains(query)) return true;
-    }
-    for (final want in post.wants) {
-      for (final name in want.names) {
-        if (name.toLowerCase().contains(query)) return true;
-      }
-    }
-    return false;
+    // Keep the order the database gave.
+    return [
+      for (final id in ids)
+        if (byId[id] != null) byId[id]!,
+    ];
   }
 
   /// Creates a signed URL for each private photo path. Paths that fail are

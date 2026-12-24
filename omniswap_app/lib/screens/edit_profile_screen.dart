@@ -13,6 +13,7 @@ import '../widgets/app_hero.dart';
 import '../widgets/common/common.dart';
 import '../widgets/profile/account_section.dart';
 import '../widgets/profile/profile_widgets.dart';
+import '../controllers/profile_avatar_controller.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key, this.service});
@@ -110,6 +111,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         area: values.area,
       );
       if (!mounted) return;
+      ProfileAvatarController.instance.refresh();
       Navigator.of(context).pop(updated);
     } on PostgrestException catch (e) {
       // 23505 = unique_violation: this WhatsApp number belongs to another account.
@@ -180,6 +182,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         _profile = updated;
         _avatarChanged = true;
       });
+      ProfileAvatarController.instance.refresh();
     } catch (_) {
       _showMessage('Could not upload your photo. Please try again.');
     } finally {
@@ -253,10 +256,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         Navigator.of(context).pop(_avatarChanged ? _profile : null);
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Edit profile'),
-          actions: const [ThemeToggleButton()],
-        ),
+        appBar: const OmniAppBar(title: Text('Edit profile')),
         body: _buildBody(),
         bottomNavigationBar: _profile == null || _loading
             ? null

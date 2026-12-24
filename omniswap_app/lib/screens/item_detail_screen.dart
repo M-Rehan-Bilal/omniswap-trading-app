@@ -70,7 +70,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
     final description = item.description.trim();
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: OmniAppBar(
         title: Text(
           item.title,
           maxLines: 1,

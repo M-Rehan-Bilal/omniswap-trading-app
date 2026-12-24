@@ -106,17 +106,14 @@ class ItemService {
           await _client.from('items').delete().eq('id', itemId);
         } catch (_) {}
       }
-      if (uploadedPaths.isNotEmpty) {
-        try {
-          await storage.remove(uploadedPaths);
-        } catch (_) {}
-      }
+      await _discardUploads(storage, uploadedPaths);
       rethrow;
     }
   }
 
   /// The signed-in user's items that are available or in a trade, newest
   /// first. Traded items are hidden, because they now belong to someone else.
+  /// Each item says whether a pending offer or a proposed trade holds it.
   Future<List<InventoryItem>> fetchMyInventory() async {
     final userId = _requireUserId();
 
@@ -131,10 +128,11 @@ class ItemService {
         .isFilter('deleted_at', null)
         .order('created_at', ascending: false);
 
-    final rows = List<Map<String, dynamic>>.from(response as List);
+    final rows = _rowsOf(response);
     final itemIds = [for (final row in rows) row['id'] as String];
 
     final tradeByItem = await _tradeIdsByItem(itemIds);
+    final heldIds = await _heldItemIds(itemIds);
     final allPaths = [
       for (final row in rows) ...InventoryItem.photoPathsFrom(row),
     ];
@@ -146,6 +144,7 @@ class ItemService {
           row,
           urlByPath,
           tradeId: tradeByItem[row['id'] as String],
+          isHeld: heldIds.contains(row['id'] as String),
         ),
     ];
   }
@@ -161,14 +160,42 @@ class ItemService {
         .inFilter('item_id', itemIds);
 
     return {
-      for (final row in List<Map<String, dynamic>>.from(rows as List))
+      for (final row in _rowsOf(rows))
         if ((row['trades'] as Map<String, dynamic>?)?['status'] == 'pending')
           row['item_id'] as String: row['trade_id'] as String,
     };
   }
 
+  /// Items held by a pending offer or a proposed trade. Their content is
+  /// frozen, so the owner cannot edit them until that offer or trade ends.
+  Future<Set<String>> _heldItemIds(List<String> itemIds) async {
+    if (itemIds.isEmpty) return {};
+    final held = <String>{};
+
+    final offerRows = _rowsOf(await _client
+        .from('offer_items')
+        .select('item_id, offers(status)')
+        .inFilter('item_id', itemIds));
+    for (final row in offerRows) {
+      final offer = row['offers'] as Map<String, dynamic>?;
+      if (offer?['status'] == 'pending') held.add(row['item_id'] as String);
+    }
+
+    final tradeRows = _rowsOf(await _client
+        .from('trade_items')
+        .select('item_id, trades(status)')
+        .inFilter('item_id', itemIds));
+    for (final row in tradeRows) {
+      final trade = row['trades'] as Map<String, dynamic>?;
+      if (trade?['status'] == 'proposed') held.add(row['item_id'] as String);
+    }
+
+    return held;
+  }
+
   /// Saves edits to the title, description, condition and year.
   /// The title is also written to model_name, since they are the same value.
+  /// Throws ItemException with a readable reason when the database refuses.
   Future<void> updateItem({
     required String itemId,
     required String title,
@@ -176,23 +203,32 @@ class ItemService {
     required ItemCondition condition,
     int? manufactureYear,
   }) async {
-    final rows = await _client
-        .from('items')
-        .update({
-      'title': title,
-      'model_name': title,
-      'description': description,
-      'item_condition': condition.dbValue,
-      'manufacture_year': manufactureYear,
-    })
-        .eq('id', itemId)
-        .eq('status', 'available')
-        .isFilter('post_id', null)
-        .select('id');
+    try {
+      final rows = await _client
+          .from('items')
+          .update({
+        'title': title,
+        'model_name': title,
+        'description': description,
+        'item_condition': condition.dbValue,
+        'manufacture_year': manufactureYear,
+      })
+          .eq('id', itemId)
+          .eq('status', 'available')
+          .isFilter('post_id', null)
+          .isFilter('deleted_at', null)
+          .select('id');
 
-    // RLS matches zero rows if the item was posted or changed elsewhere.
-    if (rows.isEmpty) {
-      throw StateError('This item is in a post now, so it cannot be edited.');
+      // RLS matches zero rows while the item is posted, in a trade, or held
+      // by a pending offer or a proposed trade.
+      if (rows.isEmpty) {
+        throw const ItemException(
+          'This item cannot be edited right now. It may be in a post, a '
+              'trade, or a pending offer.',
+        );
+      }
+    } on PostgrestException catch (e) {
+      throw ItemException(_messageFor(e));
     }
   }
 
@@ -262,13 +298,11 @@ class ItemService {
             },
         ]);
       }
+    } on PostgrestException catch (e) {
+      await _discardUploads(storage, uploadedPaths);
+      throw ItemException(_messageFor(e));
     } catch (_) {
-      // Remove only the uploads from this call. The database may be partly changed.
-      if (uploadedPaths.isNotEmpty) {
-        try {
-          await storage.remove(uploadedPaths);
-        } catch (_) {}
-      }
+      await _discardUploads(storage, uploadedPaths);
       rethrow;
     }
 
@@ -328,4 +362,22 @@ class ItemService {
 
     return urls;
   }
+
+  Future<void> _discardUploads(StorageFileApi storage, List<String> paths) async {
+    if (paths.isEmpty) return;
+    try {
+      await storage.remove(paths);
+    } catch (_) {}
+  }
+
+  /// Errors raised by our SQL functions (code P0001) carry readable messages.
+  static String _messageFor(PostgrestException e) {
+    if (e.code == 'P0001' && e.message.isNotEmpty) return e.message;
+    return 'Could not save your changes. Please try again.';
+  }
 }
+
+List<Map<String, dynamic>> _rowsOf(Object? value) => [
+  for (final e in (value as List<dynamic>? ?? const <dynamic>[]))
+    e as Map<String, dynamic>,
+];

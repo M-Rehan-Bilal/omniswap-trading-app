@@ -44,10 +44,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final colors = context.colors;
 
     return Scaffold(
+      appBar: const OmniAppBar(),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppHero(child: _Brand()),
+          AppHero(safeTop: false, child: _Brand()),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(

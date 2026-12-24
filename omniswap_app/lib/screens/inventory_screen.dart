@@ -12,6 +12,7 @@ import 'item_details_screen.dart';
 import 'post_details_screen.dart';
 import 'post_item_screen.dart';
 import 'trade_screen.dart';
+import '../navigation/omni_nav.dart';
 
 /// Room under the content, so the last row clears the bottom bar.
 const double _bottomClearance = 120;
@@ -296,19 +297,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   void _onTab(OmniTab tab) {
-    switch (tab) {
-      case OmniTab.home:
-        Navigator.pop(context);
-        break;
-      case OmniTab.browse:
-        Navigator.pushNamed(context, '/browse');
-        break;
-      case OmniTab.inventory:
-        break;
-      case OmniTab.trades:
-        Navigator.pushNamed(context, '/trades');
-        break;
-    }
+    OmniNav.goToTab(context, tab, current: OmniTab.inventory);
   }
 
   // ---------------------------------------------------------------------------
@@ -318,10 +307,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('My Inventory'),
-        actions: const [ThemeToggleButton()],
-      ),
+      appBar: const OmniAppBar(title: Text('My Inventory'), isRoot: true),
       body: RefreshIndicator(
         onRefresh: _load,
         child: CustomScrollView(
