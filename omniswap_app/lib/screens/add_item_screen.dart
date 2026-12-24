@@ -144,7 +144,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return OmniScaffold(
       appBar: const OmniAppBar(title: Text('Add Item')),
       body: SafeArea(
         bottom: false,

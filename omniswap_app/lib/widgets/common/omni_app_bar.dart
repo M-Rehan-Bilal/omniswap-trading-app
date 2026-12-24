@@ -7,23 +7,65 @@ import '../../navigation/omni_nav.dart';
 import '../../theme/theme.dart';
 import '../notifications/notification_bell.dart';
 import 'app_avatar.dart';
+import 'omni_hero.dart';
 import 'theme_toggle_button.dart';
 
-/// How far the bottom of the header dips in the middle, in logical pixels.
-/// The sides sit this far above the centre, so the bar curves down from both
-/// sides like a smile. Change it here to change every header in the app.
-const double kHeaderCurveDepth = 22;
+/// The one scaffold for every screen. Use it instead of Scaffold.
+///
+/// The body starts at the curve line, so its content scrolls under the
+/// header, the same way on every screen. The header is painted on top.
+/// The first widget of any body needs at least kHeaderCurveDepth of top
+/// padding, or the curve covers it.
+class OmniScaffold extends StatelessWidget {
+  const OmniScaffold({
+    super.key,
+    required this.appBar,
+    required this.body,
+    this.floatingActionButton,
+    this.floatingActionButtonLocation,
+    this.bottomNavigationBar,
+    this.resizeToAvoidBottomInset,
+  });
+
+  final OmniAppBar appBar;
+  final Widget body;
+  final Widget? floatingActionButton;
+  final FloatingActionButtonLocation? floatingActionButtonLocation;
+  final Widget? bottomNavigationBar;
+  final bool? resizeToAvoidBottomInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+
+    // Where the curve line sits. The body starts here, under the header.
+    final bodyTop =
+        media.padding.top + appBar.preferredSize.height - kHeaderCurveDepth;
+
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: appBar,
+      floatingActionButton: floatingActionButton,
+      floatingActionButtonLocation: floatingActionButtonLocation,
+      bottomNavigationBar: bottomNavigationBar,
+      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+      body: MediaQuery(
+        // The header already covers the status bar, so screens must not
+        // add their own top padding.
+        data: media.removePadding(removeTop: true),
+        child: Padding(
+          padding: EdgeInsets.only(top: bodyTop),
+          child: body,
+        ),
+      ),
+    );
+  }
+}
 
 /// The one app bar used by every screen. Do not build an AppBar by hand.
 ///
-/// Back arrow: shown when there is a previous screen to return to. A bottom-
-/// bar tab has no previous screen, so it shows no arrow. A tab pushed from
-/// another screen (for example Trades opened from Home) shows one.
-///
-/// Root screens ([isRoot]): also the notification bell with its unread badge
-/// and the profile photo. Sub-screens show neither.
-///
-/// Every screen: the screen's own [actions], then the theme switch.
+/// Header buttons (text and icon) always use the header's light colour,
+/// so they stay visible on the blue header in both themes.
 class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
   const OmniAppBar({
     super.key,
@@ -41,9 +83,12 @@ class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// Screen-specific actions. They appear before the shared ones.
   final List<Widget> actions;
 
-  /// Optional tab bar under the title. It sits inside the curved part.
+  /// Optional content under the title, inside the curved header. Used for
+  /// tab bars.
   final PreferredSizeWidget? bottom;
 
+  /// Toolbar, plus the bottom content, plus the curve. The status bar is
+  /// added by the AppBar itself.
   @override
   Size get preferredSize => Size.fromHeight(
     kToolbarHeight +
@@ -54,16 +99,25 @@ class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final semantic = context.semantic;
+    final colors = context.colors;
     final onHeader = semantic.onMedia;
     final canGoBack = !OmniNav.isTabRoute(context) && Navigator.canPop(context);
 
     final tabs = bottom;
     final tabHeight = tabs?.preferredSize.height ?? 0;
 
+    final headerActions = <Widget>[
+      ...actions,
+      if (isRoot) const NotificationBell(),
+      const ThemeToggleButton(),
+      if (isRoot) const _ProfileButton(),
+    ];
+
     return AppBar(
       title: title,
       automaticallyImplyLeading: canGoBack,
-      // The gradient is painted by flexibleSpace, so the bar itself is clear.
+      // Every surface is transparent. The painted header is the only
+      // background, so no screen can add a second layer behind the curve.
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       shadowColor: Colors.transparent,
@@ -78,9 +132,14 @@ class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       systemOverlayStyle: SystemUiOverlayStyle.light,
       flexibleSpace: CustomPaint(
-        painter: _CurvedHeaderPainter(
-          depth: kHeaderCurveDepth,
-          colors: [semantic.heroStart, semantic.heroEnd],
+        painter: OmniHeroPainter(
+          gradient: [semantic.heroStart, semantic.heroEnd],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          curveDepth: kHeaderCurveDepth,
+          glowTop: onHeader.withValues(alpha: 0.08),
+          glowBottom: colors.secondary.withValues(alpha: 0.12),
+          drawShadow: true,
         ),
         child: const SizedBox.expand(),
       ),
@@ -88,6 +147,7 @@ class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
         preferredSize: Size.fromHeight(tabHeight + kHeaderCurveDepth),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (tabs != null) SizedBox(height: tabHeight, child: tabs),
             const SizedBox(height: kHeaderCurveDepth),
@@ -95,61 +155,32 @@ class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
         ),
       ),
       actions: [
-        ...actions,
-        if (isRoot) const NotificationBell(),
-        const ThemeToggleButton(),
-        if (isRoot) const _ProfileButton(),
+        // The Theme widget also applies its own IconTheme, which would
+        // override the AppBar's white icons. So the header colour is set
+        // here for icons, icon buttons and text buttons together.
+        Theme(
+          data: Theme.of(context).copyWith(
+            iconTheme: IconThemeData(color: onHeader),
+            iconButtonTheme: IconButtonThemeData(
+              style: IconButton.styleFrom(foregroundColor: onHeader),
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(foregroundColor: onHeader),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: headerActions,
+          ),
+        ),
         const SizedBox(width: AppSpacing.xs),
       ],
     );
   }
 }
 
-/// Paints the navy header with a curved bottom edge. The sides end higher
-/// than the centre, and a soft shadow sits under it.
-class _CurvedHeaderPainter extends CustomPainter {
-  const _CurvedHeaderPainter({required this.depth, required this.colors});
-
-  final double depth;
-  final List<Color> colors;
-
-  static Path curvedPath(Size size, double depth) {
-    final w = size.width;
-    final h = size.height;
-    return Path()
-      ..moveTo(0, 0)
-      ..lineTo(w, 0)
-      ..lineTo(w, h - depth)
-    // The control point sits below the box, so the centre of the curve
-    // lands exactly on the bottom edge, and the sides rise by [depth].
-      ..quadraticBezierTo(w / 2, h + depth, 0, h - depth)
-      ..close();
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = curvedPath(size, depth);
-
-    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.35), 6, false);
-
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: colors,
-      ).createShader(Offset.zero & size);
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CurvedHeaderPainter old) =>
-      old.depth != depth ||
-          old.colors.first != colors.first ||
-          old.colors.last != colors.last;
-}
-
-/// The profile photo. Opens Edit profile. It reads the shared controller, so
-/// it updates as soon as the photo changes.
+/// The profile photo. Opens Edit profile, and updates as soon as the photo
+/// changes.
 class _ProfileButton extends StatefulWidget {
   const _ProfileButton();
 

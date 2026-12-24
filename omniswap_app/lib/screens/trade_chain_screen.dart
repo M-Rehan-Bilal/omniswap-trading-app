@@ -148,7 +148,7 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
   Widget build(BuildContext context) {
     final count = widget.ring.length;
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: OmniAppBar(title: Text('$count-way trade')),
       body: _buildBody(),
       bottomNavigationBar: _buildBar(),

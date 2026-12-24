@@ -2,11 +2,12 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/theme.dart';
+import '../common/omni_hero.dart';
 
 /// The entry point for bundle posting, at the top of My Inventory.
 ///
-/// Enabled: a navy card that explains a post in three steps and says how many
-/// items are ready to post.
+/// Enabled: the shared hero background, with three steps and the number of
+/// items ready to post.
 ///
 /// Disabled (no unposted items): a quieter card that says what to do first.
 class CreatePostCard extends StatelessWidget {
@@ -37,25 +38,14 @@ class _ActiveCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = context.semantic;
     final colors = context.colors;
     final texts = context.texts;
-    final onHero = semantic.onMedia;
+    final onHero = context.semantic.onMedia;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [semantic.heroStart, semantic.heroEnd],
-        ),
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        boxShadow: AppShadows.card,
-      ),
+    return OmniHeroBackground(
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.xl),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
@@ -70,6 +60,13 @@ class _ActiveCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: colors.secondary,
                         borderRadius: BorderRadius.circular(AppRadius.lg),
+                        boxShadow: [
+                          BoxShadow(
+                            color: colors.secondary.withValues(alpha: 0.35),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
                       ),
                       child: Icon(
                         Icons.storefront_rounded,

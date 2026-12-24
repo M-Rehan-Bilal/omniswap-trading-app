@@ -7,21 +7,6 @@ import '../models/post_listing.dart';
 String normalizeModelKey(String input) =>
     input.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
-/// One item that people are asking for, with how many posts want it.
-class TrendingWant {
-  const TrendingWant({required this.label, required this.posts});
-
-  final String label;
-  final int posts;
-
-  factory TrendingWant.fromJson(Map<String, dynamic> json) {
-    return TrendingWant(
-      label: json['label'] as String,
-      posts: _int(json['posts']),
-    );
-  }
-}
-
 /// Counts and trends for the Home screen, from get_home_summary().
 class HomeSummary {
   const HomeSummary({
@@ -37,7 +22,6 @@ class HomeSummary {
     required this.newPosts24h,
     required this.postsInCity,
     required this.tradersInCity,
-    required this.trending,
   });
 
   final double rating;
@@ -57,7 +41,6 @@ class HomeSummary {
   final int newPosts24h;
   final int postsInCity;
   final int tradersInCity;
-  final List<TrendingWant> trending;
 
   factory HomeSummary.fromJson(Map<String, dynamic> json) {
     final trendingRows = json['trending_wants'] as List<dynamic>? ?? const [];
@@ -75,10 +58,6 @@ class HomeSummary {
       newPosts24h: _int(json['new_posts_24h']),
       postsInCity: _int(json['posts_in_city']),
       tradersInCity: _int(json['traders_in_city']),
-      trending: [
-        for (final row in trendingRows)
-          TrendingWant.fromJson(row as Map<String, dynamic>),
-      ],
     );
   }
 }

@@ -116,14 +116,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final offerCount = _closedOffers.length;
     final tradeCount = _closedTrades.length;
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: const OmniAppBar(title: Text('History')),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
-              AppSpacing.md,
+              AppSpacing.lg,
               AppSpacing.lg,
               AppSpacing.sm,
             ),
@@ -164,6 +164,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     return RefreshIndicator(
       onRefresh: () => _load(showSpinner: false),
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: _kind == _HistoryKind.offers ? _buildOffers() : _buildTrades(),
     );
   }

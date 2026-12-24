@@ -250,7 +250,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   Widget build(BuildContext context) {
     final canEdit = _editing && !_saving;
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: OmniAppBar(
         title: Text(_editing ? 'Edit Item' : 'Item Details'),
         actions: [

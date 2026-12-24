@@ -255,7 +255,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         if (!mounted) return;
         Navigator.of(context).pop(_avatarChanged ? _profile : null);
       },
-      child: Scaffold(
+      child: OmniScaffold(
         appBar: const OmniAppBar(title: Text('Edit profile')),
         body: _buildBody(),
         bottomNavigationBar: _profile == null || _loading
@@ -286,6 +286,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (profile == null) return const SizedBox.shrink();
 
     return SingleChildScrollView(
+      padding: const EdgeInsets.only(top: kHeaderCurveDepth),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

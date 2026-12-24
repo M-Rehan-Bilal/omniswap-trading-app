@@ -329,7 +329,7 @@ class _TradeScreenState extends State<TradeScreen> {
   Widget build(BuildContext context) {
     final data = _data;
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: const OmniAppBar(title: Text('Trade')),
       body: _buildBody(data),
       bottomNavigationBar: data == null ? null : _buildBar(data),
@@ -349,6 +349,7 @@ class _TradeScreenState extends State<TradeScreen> {
 
     return RefreshIndicator(
       onRefresh: _load,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.lg),

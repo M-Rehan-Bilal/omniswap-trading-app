@@ -308,7 +308,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
     return PopScope(
       // Don't let the user leave while the post is being created.
       canPop: !_submitting,
-      child: Scaffold(
+      child: OmniScaffold(
         appBar: const OmniAppBar(title: Text('Post an Item')),
         body: SafeArea(child: _buildBody()),
         bottomNavigationBar:

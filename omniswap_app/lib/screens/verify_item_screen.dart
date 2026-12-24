@@ -178,7 +178,7 @@ class _VerifyItemScreenState extends State<VerifyItemScreen> {
     return PopScope(
       // Do not leave while the trade is being verified or cancelled.
       canPop: !_busy,
-      child: Scaffold(
+      child: OmniScaffold(
         appBar: const OmniAppBar(title: Text('Verify items')),
         body: SafeArea(
           bottom: false,

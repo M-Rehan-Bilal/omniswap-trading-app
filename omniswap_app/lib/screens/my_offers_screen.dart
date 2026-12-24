@@ -170,7 +170,7 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
 
     return DefaultTabController(
       length: 3,
-      child: Scaffold(
+      child: OmniScaffold(
         appBar: OmniAppBar(
           title: const Text('My Offers'),
           isRoot: true,
@@ -273,6 +273,7 @@ class _OfferList extends StatelessWidget {
 
     return RefreshIndicator(
       onRefresh: onRefresh,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -467,6 +468,7 @@ class _TradeList extends StatelessWidget {
 
     return RefreshIndicator(
       onRefresh: onRefresh,
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(

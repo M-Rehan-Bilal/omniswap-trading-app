@@ -308,10 +308,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return OmniScaffold(
       appBar: const OmniAppBar(title: Text('My Inventory'), isRoot: true),
       body: RefreshIndicator(
         onRefresh: _load,
+        edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [

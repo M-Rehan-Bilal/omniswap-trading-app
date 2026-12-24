@@ -89,7 +89,7 @@ class _ReviewOfferScreenState extends State<ReviewOfferScreen> {
     return PopScope(
       // Don't let the user leave while the offer is being sent.
       canPop: !_sending,
-      child: Scaffold(
+      child: OmniScaffold(
         appBar: const OmniAppBar(title: Text('Review Offer')),
         body: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),

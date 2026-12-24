@@ -190,7 +190,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     final post = _post;
     final isOwner = _isOwner;
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: OmniAppBar(
         title: Text(post != null && post.isBundle ? 'Bundle' : 'Item'),
       ),
@@ -229,6 +229,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
 
     return RefreshIndicator(
       onRefresh: () => _load(showSpinner: false),
+      edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.lg),

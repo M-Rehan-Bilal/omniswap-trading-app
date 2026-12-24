@@ -66,7 +66,7 @@ class _OfferItemDetailScreenState extends State<OfferItemDetailScreen> {
     final colors = context.colors;
     final description = item.description.trim();
 
-    return Scaffold(
+    return OmniScaffold(
       appBar: OmniAppBar(
         title: Text(
           item.title,

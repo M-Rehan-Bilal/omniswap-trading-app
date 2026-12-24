@@ -227,7 +227,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return OmniScaffold(
       appBar: const OmniAppBar(title: Text('Browse'), isRoot: true),
       body: Column(
         children: [
@@ -236,6 +236,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: _reload,
+              edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
               child: _buildContent(),
             ),
           ),
@@ -257,7 +258,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        AppSpacing.md,
+        AppSpacing.lg,
         AppSpacing.lg,
         AppSpacing.xs,
       ),
