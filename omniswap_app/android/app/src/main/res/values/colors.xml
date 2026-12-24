@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand navy, shown while Flutter starts (same as the Dart splash). -->
+    <color name="omniswap_splash">#0A1450</color>
+
+    <!-- Window colour behind the app after it starts, matching each mode. -->
+    <color name="omniswap_background_light">#F4F6FA</color>
+    <color name="omniswap_background_dark">#0F1420</color>
+</resources>

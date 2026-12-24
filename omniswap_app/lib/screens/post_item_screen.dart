@@ -399,7 +399,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
         Row(
           children: [
             const Expanded(
-              child: FieldLabel('What I want in return (optional)'),
+              child: FieldLabel('What I want in return', optional: true),
             ),
             Text(
               '${_wants.length}/$kMaxWantsPerPost',

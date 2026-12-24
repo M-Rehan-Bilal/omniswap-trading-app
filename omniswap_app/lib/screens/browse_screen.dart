@@ -51,6 +51,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
   /// Bumped on every fresh query, so late replies from an older query are ignored.
   int _requestId = 0;
 
+  bool get _searching => _searchController.text.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -202,8 +204,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
     _reload();
   }
 
-  void _onSortChanged(bool? value) {
-    if (value == null || value == _newestFirst) return;
+  void _onSortChanged(bool value) {
+    if (value == _newestFirst) return;
     setState(() => _newestFirst = value);
     _reload();
   }
@@ -231,8 +233,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
       appBar: const OmniAppBar(title: Text('Browse'), isRoot: true),
       body: Column(
         children: [
-          _buildSearchField(),
-          _buildSortRow(),
+          _buildControls(),
           Expanded(
             child: RefreshIndicator(
               onRefresh: _reload,
@@ -254,63 +255,126 @@ class _BrowseScreenState extends State<BrowseScreen> {
     );
   }
 
-  Widget _buildSearchField() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.xs,
-      ),
-      child: TextField(
-        controller: _searchController,
-        textInputAction: TextInputAction.search,
-        onChanged: _onSearchChanged,
-        onSubmitted: (_) {
-          _debounce?.cancel();
-          _reload();
-        },
-        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-        decoration: InputDecoration(
-          hintText: 'Search items',
-          prefixIcon: const Icon(Icons.search_rounded),
-          suffixIcon: _searchController.text.isEmpty
-              ? null
-              : IconButton(
-            tooltip: 'Clear search',
-            icon: const Icon(Icons.close_rounded),
-            onPressed: _clearSearch,
+  /// Search, then the result count and the sort pill.
+  Widget _buildControls() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.lg,
+            AppSpacing.lg,
+            AppSpacing.sm,
           ),
+          child: _buildSearchField(),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.xs,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(_resultsLabel, style: context.texts.bodySmall),
+              ),
+              _buildSortButton(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSearchField() {
+    return TextField(
+      controller: _searchController,
+      textInputAction: TextInputAction.search,
+      onChanged: _onSearchChanged,
+      onSubmitted: (_) {
+        _debounce?.cancel();
+        _reload();
+      },
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      decoration: InputDecoration(
+        hintText: 'Search items',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _searchController.text.isEmpty
+            ? null
+            : IconButton(
+          tooltip: 'Clear search',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: _clearSearch,
         ),
       ),
     );
   }
 
-  Widget _buildSortRow() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.xs,
-        AppSpacing.lg,
-        0,
+  /// "24 posts", or "24+ posts" when more pages exist.
+  String get _resultsLabel {
+    final count = _posts.length;
+    if (count == 0) return '';
+    final noun = count == 1 && !_hasMore ? 'post' : 'posts';
+    return '$count${_hasMore ? '+' : ''} $noun';
+  }
+
+  /// A pill that opens a menu, so it reads as a control at a glance.
+  Widget _buildSortButton() {
+    final colors = context.colors;
+    final texts = context.texts;
+
+    return PopupMenuButton<bool>(
+      tooltip: 'Sort posts',
+      initialValue: _newestFirst,
+      onSelected: _onSortChanged,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
       ),
+      itemBuilder: (_) => [
+        _sortItem(true, 'Newest first'),
+        _sortItem(false, 'Oldest first'),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: colors.outline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.swap_vert_rounded,
+                size: 16, color: colors.onSurfaceVariant),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              _newestFirst ? 'Newest first' : 'Oldest first',
+              style: texts.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(Icons.keyboard_arrow_down_rounded,
+                size: 18, color: colors.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<bool> _sortItem(bool value, String label) {
+    final selected = _newestFirst == value;
+    return PopupMenuItem<bool>(
+      value: value,
       child: Row(
         children: [
-          Text('Sort:', style: context.texts.bodySmall),
+          Icon(selected ? Icons.check_rounded : null, size: 18),
           const SizedBox(width: AppSpacing.sm),
-          DropdownButton<bool>(
-            value: _newestFirst,
-            underline: const SizedBox(),
-            isDense: true,
-            icon: const Icon(Icons.keyboard_arrow_down_rounded),
-            style: context.texts.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
-            items: const [
-              DropdownMenuItem(value: true, child: Text('Newest')),
-              DropdownMenuItem(value: false, child: Text('Oldest')),
-            ],
-            onChanged: _onSortChanged,
-          ),
+          Text(label),
         ],
       ),
     );
@@ -329,15 +393,25 @@ class _BrowseScreenState extends State<BrowseScreen> {
     }
 
     if (_posts.isEmpty) {
-      final searching = _searchController.text.trim().isNotEmpty;
+      final searching = _searching;
       return _scrollableMessage(
-        EmptyState(
-          icon: searching
-              ? Icons.search_off_rounded
-              : Icons.inventory_2_outlined,
-          message: searching
-              ? 'No items match your search'
-              : 'No items posted yet',
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            EmptyState(
+              icon: searching
+                  ? Icons.search_off_rounded
+                  : Icons.inventory_2_outlined,
+              message: searching
+                  ? 'No items match your search.'
+                  : 'No items posted yet.',
+            ),
+            if (searching)
+              TextButton(
+                onPressed: _clearSearch,
+                child: const Text('Clear search'),
+              ),
+          ],
         ),
       );
     }

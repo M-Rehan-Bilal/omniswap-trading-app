@@ -292,7 +292,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                     : null,
               ),
               const SizedBox(height: AppSpacing.xl),
-              const FieldLabel('Description'),
+              const FieldLabel('Description', optional: true),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _descriptionController,
@@ -305,13 +305,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const FieldLabel('Manufacture year'),
-                  Text('Optional', style: context.texts.bodySmall),
-                ],
-              ),
+              const FieldLabel('Manufacture year', optional: true),
               const SizedBox(height: AppSpacing.sm),
               ManufactureYearDropdown(
                 value: _manufactureYear,

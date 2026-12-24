@@ -174,7 +174,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
                 _saving ? null : (c) => setState(() => _condition = c),
               ),
               const SizedBox(height: AppSpacing.xl),
-              const FieldLabel('Description'),
+              const FieldLabel('Description', optional: true),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _descriptionController,
@@ -187,13 +187,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const FieldLabel('Manufacture year'),
-                  Text('Optional', style: context.texts.bodySmall),
-                ],
-              ),
+              FieldLabel('Manufacture year', optional: true),
               const SizedBox(height: AppSpacing.sm),
               ManufactureYearDropdown(
                 value: _manufactureYear,
