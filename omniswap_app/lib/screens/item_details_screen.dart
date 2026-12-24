@@ -390,30 +390,6 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     );
   }
 
-  /// Opens the full-screen viewer at the photo [index]. Photos whose signed
-  /// URL could not be loaded are skipped, so the viewer only gets real images.
-  void _openViewer(int index) {
-    final urls = [
-      for (final photo in _photos)
-        if (photo.url != null) photo.url!,
-    ];
-    if (urls.isEmpty) return;
-
-    final tappedUrl = _photos[index].url;
-    final start = tappedUrl == null ? 0 : urls.indexOf(tappedUrl);
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => PhotoViewerScreen(
-          urls: urls,
-          initialIndex: start < 0 ? 0 : start,
-        ),
-      ),
-    );
-  }
-
   /// Edit mode: every photo in a grid, with a remove button on each and an
   /// add tile at the end while there is room.
   Widget _buildPhotoEditor(bool canEdit) {
