@@ -25,8 +25,8 @@ IconData iconForModel(String modelName) {
   return Icons.inventory_2_outlined;
 }
 
-/// The one card frame used for every listing (posts on Home and Browse,
-/// and items on My Inventory), so the look is defined in one place.
+/// The one card frame used for every listing (posts on Home, Browse and
+/// All listings, and items on My Inventory), so the look is defined here.
 class ListingFrame extends StatelessWidget {
   const ListingFrame({
     super.key,
@@ -35,6 +35,7 @@ class ListingFrame extends StatelessWidget {
     required this.imageUrl,
     required this.icon,
     required this.onTap,
+    this.countLabel,
     this.width,
     this.topLeft,
     this.topRight,
@@ -43,7 +44,12 @@ class ListingFrame extends StatelessWidget {
     this.reserveNote = false,
   });
 
+  /// The main name. It is shortened with "..." when it is too long.
   final String title;
+
+  /// Shown after the title, always in full, e.g. "+2 more". It is never cut.
+  final String? countLabel;
+
   final String subtitle;
 
   /// Optional second line under the subtitle, such as "Open to other
@@ -81,6 +87,7 @@ class ListingFrame extends StatelessWidget {
     final right = topRight;
     final under = footer;
     final noteText = note;
+    final count = countLabel;
 
     return Container(
       width: width,
@@ -108,9 +115,9 @@ class ListingFrame extends StatelessWidget {
                       Positioned.fill(
                         child: _PhotoArea(url: imageUrl, icon: icon),
                       ),
-                      // Badges share one row and are never positioned on top
-                      // of each other. Each one is limited to its own share
-                      // of the width, so a narrow card cannot overlap them.
+                      // Badges share one row. Each one scales down to fit its
+                      // share of the width, so two badges never overlap or
+                      // overflow on a narrow card.
                       if (left != null || right != null)
                         Positioned(
                           top: AppSpacing.sm,
@@ -120,16 +127,17 @@ class ListingFrame extends StatelessWidget {
                             children: [
                               if (left != null)
                                 Flexible(
-                                  child: Align(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
                                     alignment: Alignment.centerLeft,
                                     child: left,
                                   ),
                                 ),
-                              if (left != null && right != null)
-                                const SizedBox(width: AppSpacing.xs),
+                              const Spacer(),
                               if (right != null)
                                 Flexible(
-                                  child: Align(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
                                     alignment: Alignment.centerRight,
                                     child: right,
                                   ),
@@ -148,11 +156,28 @@ class ListingFrame extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: texts.titleSmall,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: texts.titleSmall,
+                            ),
+                          ),
+                          if (count != null) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Text(
+                              count,
+                              maxLines: 1,
+                              style: texts.labelMedium?.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -189,9 +214,11 @@ class ListingFrame extends StatelessWidget {
   }
 }
 
-/// A listing card for a post, used on Home and Browse.
-/// Shows the post's cover photo, title, and what the poster wants.
-/// [cycleLength] marks a post that is part of a trade cycle.
+/// A listing card for a post, used on Home, Browse and All listings.
+///
+/// Single item: the item's name and what the poster wants.
+/// Bundle: the cover item's name with "+N more", a "N items" chip on the
+/// photo, and what the poster wants.
 class ListingCard extends StatelessWidget {
   const ListingCard({
     super.key,
@@ -215,22 +242,26 @@ class ListingCard extends StatelessWidget {
   /// direct trade or a plain listing.
   final int? cycleLength;
 
-  /// "wants PS5 +1", or "Open to any item" when nothing is listed.
+  /// "wants PS5", or "wants PS5, +1" when the poster lists more than one
+  /// want. "Open to any item" when nothing is listed.
   String get _wantsLine {
     if (post.wants.isEmpty) {
       return post.acceptsOutsideWants ? 'Open to any item' : 'No wants listed';
     }
     final first = post.wants.first.label;
-    final extra = post.wants.length - 1;
-    return extra > 0 ? 'wants $first +$extra' : 'wants $first';
+    final extra = post.extraWantCount;
+    return extra > 0 ? 'wants $first, +$extra' : 'wants $first';
   }
 
   @override
   Widget build(BuildContext context) {
     final cycle = cycleLength;
+    final count = post.items.length;
+    final extra = post.extraItemCount;
 
     return ListingFrame(
-      title: post.title,
+      title: post.coverTitle,
+      countLabel: extra > 0 ? '+$extra more' : null,
       subtitle: _wantsLine,
       imageUrl: imageUrl,
       icon: iconForModel(post.modelName),
@@ -239,6 +270,13 @@ class ListingCard extends StatelessWidget {
       topLeft: cycle == null
           ? null
           : StatusChip(label: '$cycle-way cycle', tone: ChipTone.accent),
+      topRight: post.isBundle
+          ? StatusChip(
+        label: '$count items',
+        tone: ChipTone.primary,
+        icon: Icons.layers_rounded,
+      )
+          : null,
       // Wants are listed AND other offers are welcome. When nothing is
       // listed, the subtitle already says "Open to any item".
       note: post.wants.isNotEmpty && post.acceptsOutsideWants

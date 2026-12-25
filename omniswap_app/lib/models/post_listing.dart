@@ -153,6 +153,18 @@ class PostListing {
     return '${items.first.title} + ${items.length - 1} more';
   }
 
+  /// The cover item's name. The cover is also the photo shown on the card.
+  String get coverTitle => cover?.title ?? 'Empty post';
+
+  /// True when the post holds more than one item.
+  bool get isBundle => items.length > 1;
+
+  /// Items beyond the cover. "Tissue + 2 more" has 2.
+  int get extraItemCount => items.isEmpty ? 0 : items.length - 1;
+
+  /// Wanted entries beyond the first one.
+  int get extraWantCount => wants.isEmpty ? 0 : wants.length - 1;
+
   // Compatibility getters for screens that still expect a single item.
   // Prefer [items] in new code.
   String get itemId => cover?.id ?? '';
