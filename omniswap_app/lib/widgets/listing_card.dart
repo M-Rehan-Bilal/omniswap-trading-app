@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../models/inventory_item.dart';
-import '../models/item_condition.dart';
 import '../models/post_listing.dart';
 import '../services/trade_service.dart' show normalizeModelKey;
 import '../theme/theme.dart';
@@ -24,19 +23,6 @@ IconData iconForModel(String modelName) {
     return Icons.laptop_mac;
   }
   return Icons.inventory_2_outlined;
-}
-
-/// The condition tag for a post: the shared condition, or "Mixed" when its
-/// items are in different conditions. Null when the post has no items.
-String? postConditionLabel(PostListing post) {
-  final conditions = {for (final item in post.items) item.condition};
-  if (conditions.isEmpty) return null;
-  if (conditions.length > 1) return 'Mixed';
-
-  for (final condition in ItemCondition.values) {
-    if (condition.dbValue == conditions.first) return condition.label;
-  }
-  return null;
 }
 
 /// The one card frame used for every listing (posts on Home and Browse,
@@ -187,8 +173,8 @@ class ListingFrame extends StatelessWidget {
 }
 
 /// A listing card for a post, used on Home and Browse.
-/// Shows the post's cover photo, title, what the poster wants, and the
-/// condition tag. [cycleLength] marks a post that is part of a trade cycle.
+/// Shows the post's cover photo, title, and what the poster wants.
+/// [cycleLength] marks a post that is part of a trade cycle.
 class ListingCard extends StatelessWidget {
   const ListingCard({
     super.key,
@@ -225,7 +211,6 @@ class ListingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cycle = cycleLength;
-    final condition = postConditionLabel(post);
 
     return ListingFrame(
       title: post.title,
@@ -234,11 +219,9 @@ class ListingCard extends StatelessWidget {
       icon: iconForModel(post.modelName),
       onTap: onTap,
       width: width,
-      topLeft: condition == null ? null : StatusChip(label: condition),
-      // Short label, so it fits next to the condition tag.
-      topRight: cycle == null
+      topLeft: cycle == null
           ? null
-          : StatusChip(label: '$cycle-way', tone: ChipTone.accent),
+          : StatusChip(label: '$cycle-way cycle', tone: ChipTone.accent),
       // Wants are listed AND other offers are welcome. When nothing is
       // listed, the subtitle already says "Open to any item".
       note: post.wants.isNotEmpty && post.acceptsOutsideWants
@@ -250,7 +233,8 @@ class ListingCard extends StatelessWidget {
 }
 
 /// A listing card for one inventory item, used on My Inventory. It shows the
-/// item's state. Items that can be posted get a "Post item" button.
+/// item's state and condition. Items that can be posted get a "Post item"
+/// button.
 class ItemListingCard extends StatelessWidget {
   const ItemListingCard({
     super.key,
