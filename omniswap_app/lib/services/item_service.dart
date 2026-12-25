@@ -1,15 +1,17 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_limits.dart';
 import '../models/inventory_item.dart';
 import '../models/item_condition.dart';
+import 'app_events.dart';
+import 'photo_urls.dart';
 
 // Re-exported so screens that import this file can still use ItemCondition.
 export '../models/item_condition.dart';
-import 'package:flutter/foundation.dart';
 
 /// An error the user can read. The message is shown as-is.
 class ItemException implements Exception {
@@ -21,17 +23,50 @@ class ItemException implements Exception {
   String toString() => message;
 }
 
+/// One photo of an item, in the order it should be saved on the Edit Item
+/// screen. An existing photo has its storage [path]. A new photo has [bytes],
+/// which are uploaded when the edit is saved.
+class ItemPhotoEdit {
+  const ItemPhotoEdit.existing(String this.path) : bytes = null;
+  const ItemPhotoEdit.added(Uint8List this.bytes) : path = null;
+
+  final String? path;
+  final Uint8List? bytes;
+}
+
 class ItemService {
   ItemService({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;
 
   static const int maxPhotos = kMaxPhotosPerItem;
   static const String photoBucket = 'item-images';
-  static const int signedUrlSeconds = 60 * 60;
 
   static final Random _random = Random.secure();
 
   final SupabaseClient _client;
+
+  /// Checks the title and description against the same limits as the forms
+  /// and the database checks (RLS_Policies.txt, section 1t). Runs before any
+  /// upload, so a bad value is refused without touching storage.
+  static void checkTextLengths({
+    required String title,
+    required String description,
+  }) {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) {
+      throw const ItemException('Enter a title.');
+    }
+    if (cleanTitle.runes.length > kMaxItemTitleLength) {
+      throw ItemException(
+        'Keep the title to $kMaxItemTitleLength characters or fewer.',
+      );
+    }
+    if (description.runes.length > kMaxItemDescriptionLength) {
+      throw ItemException(
+        'Keep the description to $kMaxItemDescriptionLength characters or fewer.',
+      );
+    }
+  }
 
   String _requireUserId() {
     final userId = _client.auth.currentUser?.id;
@@ -54,14 +89,19 @@ class ItemService {
 
   /// Asks Storage to remove these files. The database refuses any file that a
   /// photo row or a history snapshot still uses, so only unused files are
-  /// deleted. Removing a path that is still in use is always safe. A failure
-  /// is ignored, because a file that stays only costs a little storage.
+  /// deleted. A failure is ignored, because a file that stays only costs a
+  /// little storage.
   Future<void> _removeFiles(List<String> paths) async {
     if (paths.isEmpty) return;
     try {
       await _client.storage.from(photoBucket).remove(paths);
     } catch (_) {}
   }
+
+  /// Signed URLs for the given photo paths. PhotoUrls signs them in batches
+  /// and keeps them for reuse, so each photo is requested once.
+  Future<Map<String, String>> _signPaths(Iterable<String> paths) =>
+      PhotoUrls.instance.signAll(paths);
 
   /// Adds an item to the signed-in user's inventory. It is not posted yet.
   /// Photos are uploaded first, then the item row, then the photo rows.
@@ -75,6 +115,7 @@ class ItemService {
     int? manufactureYear,
   }) async {
     final userId = _requireUserId();
+    checkTextLengths(title: title, description: description);
     if (photos.isEmpty || photos.length > maxPhotos) {
       throw ArgumentError('Add between 1 and $maxPhotos photos.');
     }
@@ -84,7 +125,7 @@ class ItemService {
     String? itemId;
 
     try {
-      // 1. Upload photos under new, unique names.
+      // 1. Upload photos under new, unique names, in order.
       for (final bytes in photos) {
         final path = _newPhotoPath(userId);
         await storage.uploadBinary(
@@ -114,7 +155,7 @@ class ItemService {
       final createdId = item['id'] as String;
       itemId = createdId;
 
-      // 3. Link the photos to the item, in order.
+      // 3. Link the photos to the item. The first one is the cover.
       await _client.from('item_images').insert([
         for (var i = 0; i < uploadedPaths.length; i++)
           {
@@ -124,6 +165,7 @@ class ItemService {
           },
       ]);
 
+      AppEvents.instance.markChanged({AppDataKind.listings});
       return createdId;
     } catch (_) {
       // Remove the item first. Its photo rows go with it, so the files are
@@ -167,13 +209,18 @@ class ItemService {
       for (final row in _rowsOf(response)) _withVisiblePhotos(row),
     ];
     final itemIds = [for (final row in rows) row['id'] as String];
-
-    final tradeByItem = await _tradeIdsByItem(itemIds);
-    final heldIds = await _heldItemIds(itemIds);
     final allPaths = [
       for (final row in rows) ...InventoryItem.photoPathsFrom(row),
     ];
-    final urlByPath = await _signPaths(allPaths);
+
+    // Start the three lookups together. Each one starts when it is called.
+    final tradeFuture = _tradeIdsByItem(itemIds);
+    final heldFuture = _heldItemIds(itemIds);
+    final urlFuture = _signPaths(allPaths);
+
+    final tradeByItem = await tradeFuture;
+    final heldIds = await heldFuture;
+    final urlByPath = await urlFuture;
 
     return [
       for (final row in rows)
@@ -242,55 +289,74 @@ class ItemService {
 
   /// Saves every change made on the Edit Item screen in one database call.
   ///
-  /// New photos are uploaded first. Then save_item_edit() saves the details,
-  /// hides removed photos, renumbers the kept ones and adds the new ones, all
-  /// in one transaction. If anything fails, nothing changes and the new
-  /// uploads are removed again.
+  /// [photos] is the full photo list, in the order it should be saved, with
+  /// the cover first. Existing photos keep their stored path. New photos are
+  /// uploaded first. save_item_edit() then saves the details, hides the photos
+  /// that were removed, and sets the order, all in one transaction. If
+  /// anything fails, nothing changes and the new uploads are removed again.
+  ///
+  /// [originalPaths] are the photos the screen loaded. The database refuses
+  /// the save if the item no longer has exactly these photos, so a stale
+  /// screen cannot overwrite newer data.
   Future<void> saveItemEdit({
     required String itemId,
     required String title,
     required String description,
     required ItemCondition condition,
     required int? manufactureYear,
-    required List<String> keptPaths,
-    required List<String> removedPaths,
-    required List<Uint8List> newPhotos,
+    required List<ItemPhotoEdit> photos,
+    required List<String> originalPaths,
   }) async {
     final userId = _requireUserId();
-    final total = keptPaths.length + newPhotos.length;
-    if (total < 1 || total > maxPhotos) {
+    checkTextLengths(title: title, description: description);
+    if (photos.isEmpty || photos.length > maxPhotos) {
       throw ItemException('An item needs between 1 and $maxPhotos photos.');
     }
 
     final storage = _client.storage.from(photoBucket);
     final uploadedPaths = <String>[];
+    var removedPaths = <String>[];
     var saved = false;
 
     try {
-      for (final bytes in newPhotos) {
+      // 1. Upload the new photos, and build the final list in order.
+      final finalPaths = <String>[];
+      for (final photo in photos) {
+        final stored = photo.path;
+        if (stored != null) {
+          finalPaths.add(stored);
+          continue;
+        }
         final path = _newPhotoPath(userId);
         await storage.uploadBinary(
           path,
-          bytes,
+          photo.bytes!,
           fileOptions: const FileOptions(
             contentType: 'image/jpeg',
             upsert: false,
           ),
         );
         uploadedPaths.add(path);
+        finalPaths.add(path);
       }
 
+      removedPaths = [
+        for (final path in originalPaths)
+          if (!finalPaths.contains(path)) path,
+      ];
+
+      // 2. Save everything in one transaction.
       await _client.rpc('save_item_edit', params: {
         'p_item_id': itemId,
         'p_title': title,
         'p_description': description,
         'p_condition': condition.dbValue,
         'p_year': manufactureYear,
-        'p_kept_keys': keptPaths,
-        'p_removed_keys': removedPaths,
-        'p_new_keys': uploadedPaths,
+        'p_photo_keys': finalPaths,
+        'p_expected_keys': originalPaths,
       });
       saved = true;
+      AppEvents.instance.markChanged({AppDataKind.listings});
     } on PostgrestException catch (e) {
       debugPrint('save_item_edit failed: code=${e.code}, '
           'message=${e.message}, details=${e.details}, hint=${e.hint}');
@@ -331,25 +397,7 @@ class ItemService {
     }
 
     await _removeFiles(photoPaths);
-  }
-
-  /// Creates a signed URL for each private photo path.
-  /// Returns a map of path to URL. Paths that fail are left out.
-  Future<Map<String, String>> _signPaths(List<String> paths) async {
-    if (paths.isEmpty) return {};
-
-    final storage = _client.storage.from(photoBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo. The card will show a placeholder.
-      }
-    }));
-
-    return urls;
+    AppEvents.instance.markChanged({AppDataKind.listings});
   }
 
   /// Errors raised by our SQL functions (code P0001) carry readable messages.

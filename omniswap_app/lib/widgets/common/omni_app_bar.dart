@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../controllers/profile_avatar_controller.dart';
-import '../../navigation/omni_nav.dart';
 import '../../theme/theme.dart';
 import '../notifications/notification_bell.dart';
 import 'app_avatar.dart';
@@ -101,7 +100,9 @@ class OmniAppBar extends StatelessWidget implements PreferredSizeWidget {
     final semantic = context.semantic;
     final colors = context.colors;
     final onHeader = semantic.onMedia;
-    final canGoBack = !OmniNav.isTabRoute(context) && Navigator.canPop(context);
+    // Only a pushed screen gets a back arrow. Tabs live on the first route
+    // (inside MainShell), so they never show one.
+    final canGoBack = ModalRoute.of(context)?.isFirst == false;
 
     final tabs = bottom;
     final tabHeight = tabs?.preferredSize.height ?? 0;

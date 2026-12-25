@@ -9,7 +9,7 @@ import 'models/post_details.dart';
 import 'screens/add_item_screen.dart';
 import 'screens/browse_screen.dart';
 import 'screens/edit_profile_screen.dart';
-import 'screens/home_screen.dart';
+import 'screens/main_shell.dart';
 import 'screens/inventory_screen.dart';
 import 'screens/make_offer_screen.dart';
 import 'screens/my_offers_screen.dart';
@@ -527,7 +527,7 @@ class _AuthGateState extends State<AuthGate> {
       return const StartupSplash();
     }
 
-    if (hasProfile) return const HomeScreen();
+    if (hasProfile) return const MainShell();
     return ProfileSetupScreen(onSaved: _checkProfile);
   }
 }

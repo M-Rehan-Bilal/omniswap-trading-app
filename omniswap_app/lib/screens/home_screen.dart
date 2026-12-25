@@ -1,4 +1,6 @@
 // lib/screens/home_screen.dart
+import 'dart:isolate';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/profile_avatar_controller.dart';
@@ -11,6 +13,7 @@ import '../navigation/omni_nav.dart';
 import '../services/item_service.dart';
 import '../services/notifications_service.dart';
 import '../services/offers_service.dart';
+import '../services/offers_store.dart';
 import '../services/trade_cycle_finder.dart';
 import '../services/trade_service.dart';
 import '../theme/theme.dart';
@@ -21,7 +24,6 @@ import 'all_listings_screen.dart';
 import 'offer_details_screen.dart';
 import 'post_details_screen.dart';
 import 'trade_chain_screen.dart';
-import 'package:flutter/services.dart';
 
 /// Room under the list, so the last row clears the docked button and the bar.
 const double _bottomClearance = 120;
@@ -41,6 +43,36 @@ String _greeting(DateTime now) {
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
+}
+
+/// Cycle matching for every starting point, on a background isolate.
+///
+/// The closure is created in this plain top-level function, so it captures
+/// only the three parameters. A closure created inside a State method or an
+/// async method also captures that method's context (this, the async
+/// completer, other futures). Those cannot be sent to another isolate, and
+/// Isolate.run fails before any matching runs.
+Future<Map<String, List<TradeMatch>>> _matchLegsInBackground(
+    List<PostListing> posts,
+    String userId,
+    List<PostListing> legs,
+    ) {
+  return Isolate.run<Map<String, List<TradeMatch>>>(
+        () => matchAllLegs(posts, userId, legs),
+  );
+}
+
+/// Find Trade search on a background isolate. Same capture rule as above.
+Future<List<TradeMatch>> _searchInBackground(
+    List<PostListing> posts,
+    String userId,
+    PostListing leg,
+    String wantKey,
+    ) {
+  return Isolate.run<List<TradeMatch>>(
+        () => TradeCycleFinder(posts: posts, userId: userId)
+        .searchFor(leg, wantKey),
+  );
 }
 
 /// "Last swap 6 Dec · Member since 15 Nov", using only the dates we have.
@@ -84,9 +116,6 @@ class _Snapshot {
   PostListing legFor(InventoryItem item) =>
       _postByItemId[item.id] ??
           PostListing.fromInventoryItem(item, ownerId: me);
-
-  TradeCycleFinder finder() =>
-      TradeCycleFinder(posts: [...mine, ...others], userId: me);
 }
 
 class HomeScreen extends StatefulWidget {
@@ -96,17 +125,26 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with TabRefresh<HomeScreen> {
+  @override
+  OmniTab get tab => OmniTab.home;
+
+  @override
+  Future<void> reloadTab() => _refreshAll();
+
   final TradeService _service = TradeService();
   final ItemService _itemService = ItemService();
   final OffersService _offersService = OffersService();
+  final OffersStore _offersStore = OffersStore.instance;
+  final ProfileAvatarController _profile = ProfileAvatarController.instance;
   final TextEditingController _wantController = TextEditingController();
 
   /// The last successful read. Null until the first load finishes.
   _Snapshot? _snapshot;
 
-  /// Matches for each starting point, keyed by leg id.
-  Map<String, List<TradeMatch>> _matchesByLegId = {};
+  /// Merged matches for every starting point. Computed once per load, not on
+  /// every build.
+  List<TradeMatch> _matches = const [];
   bool _loadingListings = true;
 
   /// Signed photo URLs, keyed by storage path.
@@ -119,37 +157,30 @@ class _HomeScreenState extends State<HomeScreen> {
   String _resultsTitle = '';
   List<TradeMatch> _results = [];
 
-  // Offers made to me that are still waiting for my answer.
-  List<OfferSummary> _receivedOffers = [];
-  bool _loadingOffers = true;
-  bool _offersFailed = false;
-  int _offersRequest = 0;
-
   // Counts, trends and the rating for the hero card and the activity row.
   HomeSummary? _summary;
-
-  // A new offer notice means the offers list may have changed.
-  final NotificationsController _notices = NotificationsController.instance;
-  final Set<String> _seenOfferNoticeIds = {};
 
   @override
   void initState() {
     super.initState();
     _loadListings();
-    _loadReceivedOffers();
     _loadSummary();
-    ProfileAvatarController.instance.ensureLoaded();
-    ProfileAvatarController.instance.addListener(_onProfileChanged);
-    _notices.ensureStarted();
-    _notices.addListener(_onNoticesChanged);
+    _offersStore.addListener(_onOffersChanged);
+    _profile.ensureLoaded();
+    _profile.addListener(_onProfileChanged);
+    NotificationsController.instance.ensureStarted();
   }
 
   @override
   void dispose() {
-    ProfileAvatarController.instance.removeListener(_onProfileChanged);
-    _notices.removeListener(_onNoticesChanged);
+    _offersStore.removeListener(_onOffersChanged);
+    _profile.removeListener(_onProfileChanged);
     _wantController.dispose();
     super.dispose();
+  }
+
+  void _onOffersChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onProfileChanged() {
@@ -171,11 +202,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return null;
   }
 
-  /// Every match, from every one of the user's items, without duplicates.
-  List<TradeMatch> get _matchPosts => mergeTradeMatches([
-    for (final list in _matchesByLegId.values) ...list,
-  ]);
-
   String? _urlFor(PostListing post) {
     final path = post.coverPath;
     return path == null ? null : _urlByPath[path];
@@ -183,7 +209,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// "Eesha Rehan" becomes "Eesha". Empty until the profile loads.
   String get _firstName {
-    final name = ProfileAvatarController.instance.displayName.trim();
+    final name = _profile.displayName.trim();
     return name.isEmpty ? '' : name.split(RegExp(r'\s+')).first;
   }
 
@@ -200,38 +226,54 @@ class _HomeScreenState extends State<HomeScreen> {
   /// else's active posts. Items in a trade are left out.
   Future<_Snapshot> _readSnapshot() async {
     final me = _service.currentUserId;
-    final all = await _itemService.fetchMyInventory();
+
+    final inventoryRead = _itemService.fetchMyInventory();
+    final mineRead = _service.fetchMyActivePosts();
+    final othersRead = _service.fetchOtherActivePosts();
+
+    final all = await inventoryRead;
     final inventory = [
       for (final item in all)
         if (!item.inTrade) item,
     ];
-    final mine = await _service.fetchMyActivePosts();
-    final others = await _service.fetchOtherActivePosts();
+    final mine = await mineRead;
+    final others = await othersRead;
 
     return _Snapshot(me: me, inventory: inventory, mine: mine, others: others);
   }
 
   Future<void> _loadListings() async {
-    setState(() => _loadingListings = true);
+    if (mounted) setState(() => _loadingListings = true);
     try {
       final snapshot = await _readSnapshot();
-      final finder = snapshot.finder();
-
-      // One starting point per leg. Items in the same post share a leg.
-      final matches = <String, List<TradeMatch>>{};
-      for (final item in snapshot.inventory) {
-        final leg = snapshot.legFor(item);
-        matches.putIfAbsent(leg.postId, () => finder.matchesFor(leg));
-      }
-
       if (!mounted) return;
+
+      // Show the inventory as soon as it is read. Matching runs separately
+      // and must never hide the user's own items.
       setState(() {
         _snapshot = snapshot;
-        _matchesByLegId = matches;
         if (_selectedItem == null) _selectedItemId = null;
       });
 
-      await _signCovers(_matchPosts.map((m) => m.post));
+      // One starting point per post, or per inventory item that is not posted.
+      final legs = <PostListing>[];
+      final seen = <String>{};
+      for (final item in snapshot.inventory) {
+        final leg = snapshot.legFor(item);
+        if (seen.add(leg.postId)) legs.add(leg);
+      }
+
+      final allPosts = [...snapshot.mine, ...snapshot.others];
+      final byLeg = await _matchLegsInBackground(allPosts, snapshot.me, legs);
+      if (!mounted) return;
+
+      setState(() {
+        _matches = mergeTradeMatches([
+          for (final list in byLeg.values) ...list,
+        ]);
+      });
+
+      await _signCovers(_matches.map((m) => m.post));
     } catch (e) {
       debugPrint('Home listings load failed: $e');
       _showMessage(
@@ -240,32 +282,6 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     } finally {
       if (mounted) setState(() => _loadingListings = false);
-    }
-  }
-
-  /// Loads the offers made to me that are still pending. Same filter as the
-  /// Trades tab, so both screens always show the same offers.
-  Future<void> _loadReceivedOffers() async {
-    if (!mounted) return;
-    final request = ++_offersRequest;
-    try {
-      final offers = await _offersService.fetchOffers();
-      if (!mounted || request != _offersRequest) return;
-      setState(() {
-        _receivedOffers = [
-          for (final offer in offers)
-            if (!offer.isSent && offer.isPending) offer,
-        ];
-        _offersFailed = false;
-      });
-    } catch (e) {
-      debugPrint('Home offers load failed: $e');
-      if (!mounted || request != _offersRequest) return;
-      setState(() => _offersFailed = true);
-    } finally {
-      if (mounted && request == _offersRequest) {
-        setState(() => _loadingOffers = false);
-      }
     }
   }
 
@@ -280,30 +296,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Reloads everything on Home that depends on other screens.
+  /// Reloads everything on Home. Called when the tab is shown after a change,
+  /// and by pull to refresh.
   Future<void> _refreshAll() async {
-    await Future.wait([
+    await Future.wait<void>([
       _loadListings(),
-      _loadReceivedOffers(),
       _loadSummary(),
+      _offersStore.refresh(),
     ]);
-  }
-
-  /// Waits for a screen opened from Home to close, then refreshes Home.
-  void _refreshAfter(Future<Object?> navigation) {
-    navigation.then((_) {
-      if (mounted) _refreshAll();
-    });
-  }
-
-  void _onNoticesChanged() {
-    var fresh = false;
-    for (final notice in _notices.items) {
-      if (notice.type.isOfferNotice && _seenOfferNoticeIds.add(notice.id)) {
-        fresh = true;
-      }
-    }
-    if (fresh) _loadReceivedOffers();
   }
 
   /// Signs the cover photo of each post and stores the URLs for the cards.
@@ -367,7 +367,13 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
 
-      final results = snapshot.finder().searchFor(leg, wantKey);
+      final allPosts = [...snapshot.mine, ...snapshot.others];
+      final results = await _searchInBackground(
+        allPosts,
+        snapshot.me,
+        leg,
+        wantKey,
+      );
 
       if (!mounted) return;
       setState(() {
@@ -416,12 +422,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openPost(PostListing post) {
-    _refreshAfter(Navigator.push(
+    Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PostDetailsScreen(postId: post.postId),
       ),
-    ));
+    );
   }
 
   /// Opens a match. A cycle opens the Trade Chain screen, where it can be
@@ -429,7 +435,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openMatch(TradeMatch match) {
     final ring = match.ring;
     if (match.isCycle && ring != null) {
-      _refreshAfter(Navigator.push(
+      Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => TradeChainScreen(
@@ -438,14 +444,14 @@ class _HomeScreenState extends State<HomeScreen> {
             wantKey: match.wantKey,
           ),
         ),
-      ));
+      );
       return;
     }
     _openPost(match.post);
   }
 
   void _openSeeAll(String title, List<TradeMatch> matches) {
-    _refreshAfter(Navigator.push(
+    Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => AllListingsScreen(
@@ -455,11 +461,11 @@ class _HomeScreenState extends State<HomeScreen> {
           onMatchTap: _openMatch,
         ),
       ),
-    ));
+    );
   }
 
   void _openOffer(OfferSummary offer) {
-    _refreshAfter(Navigator.push(
+    Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => OfferDetailsScreen(
@@ -467,20 +473,21 @@ class _HomeScreenState extends State<HomeScreen> {
           service: _offersService,
         ),
       ),
-    ));
+    ).then((_) => _offersStore.refresh());
   }
 
-  /// Bottom-bar tabs. Home stays at the bottom of the stack, and coming back
-  /// to Home refreshes it.
+  /// Bottom-bar tabs. Home stays at the bottom of the stack.
   void _onTab(OmniTab tab) {
     if (tab == OmniTab.home) return;
-    _refreshAfter(OmniNav.goToTab(context, tab, current: OmniTab.home));
+    OmniNav.goToTab(context, tab, current: OmniTab.home);
   }
 
-  void _addItem() => _refreshAfter(Navigator.pushNamed(context, '/add-item'));
+  void _addItem() {
+    Navigator.pushNamed(context, '/add-item');
+  }
 
   /// Opens the Trades tab as a pushed screen, so it has a back arrow.
-  void _openTrades() => _refreshAfter(Navigator.pushNamed(context, '/trades'));
+  void _openTrades() => OmniNav.showTab(Navigator.of(context), OmniTab.trades);
 
   // ---------------------------------------------------------------------------
   // Next up: one action, chosen from what needs attention most
@@ -491,7 +498,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget? _buildNextUp() {
     if (_snapshot == null) return null;
 
-    final offers = _receivedOffers.length;
+    final offers = _offersStore.received.length;
     final trades = _summary?.activeTrades ?? 0;
     final unposted = _inventory.where((i) => i.canPost).length;
 
@@ -546,8 +553,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final unposted = _inventory.where((i) => i.canPost).length;
     final summary = _summary;
+    final matches = _matches;
     final next = _buildNextUp();
 
     final children = <Widget>[
@@ -581,36 +588,29 @@ class _HomeScreenState extends State<HomeScreen> {
         _pad(_buildAroundYou(summary)),
       ],
       const SizedBox(height: AppSpacing.xl),
-      _pad(SectionHeader(
-        title: 'Offers for you',
-        subtitle: _receivedOffers.isEmpty
-            ? 'Waiting for your answer'
-            : '${_receivedOffers.length} waiting for your answer',
-        actionLabel: _receivedOffers.isEmpty ? null : 'See all',
-        onAction: _openTrades,
-      )),
+      _pad(_buildOffersHeader()),
       const SizedBox(height: AppSpacing.md),
       _pad(_buildOffersSection()),
       const SizedBox(height: AppSpacing.xl),
       _pad(SectionHeader(
         title: 'Matches for you',
-        subtitle: _matchPosts.isEmpty
+        subtitle: matches.isEmpty
             ? 'Traders who want what you have'
-            : '${_matchPosts.length} '
-            '${_matchPosts.length == 1 ? 'trader wants' : 'traders want'} '
+            : '${matches.length} '
+            '${matches.length == 1 ? 'trader wants' : 'traders want'} '
             'what you have',
-        actionLabel: _matchPosts.isEmpty ? null : 'See all',
-        onAction: () => _openSeeAll('Matches for you', _matchPosts),
+        actionLabel: matches.isEmpty ? null : 'See all',
+        onAction: () => _openSeeAll('Matches for you', matches),
       )),
       const SizedBox(height: AppSpacing.md),
       _CardRow(
-        matches: _matchPosts,
+        matches: matches,
         emptyText: _inventory.isEmpty
             ? 'Add an item to see who wants it.'
             : 'No one has asked for your items yet.',
         emptyActionLabel: _inventory.isEmpty ? 'Add an item' : null,
         onEmptyAction: _inventory.isEmpty ? _addItem : null,
-        loading: _loadingListings && _matchPosts.isEmpty,
+        loading: _loadingListings && matches.isEmpty,
         urlFor: _urlFor,
         onMatchTap: _openMatch,
       ),
@@ -646,6 +646,18 @@ class _HomeScreenState extends State<HomeScreen> {
         selected: OmniTab.home,
         onSelect: _onTab,
       ),
+    );
+  }
+
+  Widget _buildOffersHeader() {
+    final count = _offersStore.received.length;
+    return SectionHeader(
+      title: 'Offers for you',
+      subtitle: count == 0
+          ? 'Waiting for your answer'
+          : '$count waiting for your answer',
+      actionLabel: count == 0 ? null : 'See all',
+      onAction: _openTrades,
     );
   }
 
@@ -685,17 +697,20 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildOffersSection() {
-    if (_loadingOffers && _receivedOffers.isEmpty) {
+    final store = _offersStore;
+    final received = store.received;
+
+    if (store.loading && received.isEmpty) {
       return const SizedBox(
         height: 120,
         child: Center(child: CircularProgressIndicator()),
       );
     }
 
-    if (_receivedOffers.isEmpty) {
+    if (received.isEmpty) {
       return _EmptyRow(
-        icon: _offersFailed ? Icons.cloud_off_rounded : Icons.inbox_outlined,
-        text: _offersFailed
+        icon: store.failed ? Icons.cloud_off_rounded : Icons.inbox_outlined,
+        text: store.failed
             ? 'Could not load offers. Pull down to retry.'
             : 'Offers on your posts show up here.',
         actionLabel: 'Open Trades',
@@ -703,8 +718,8 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    final shown = _receivedOffers.take(3).toList();
-    final hidden = _receivedOffers.length - shown.length;
+    final shown = received.take(3).toList();
+    final hidden = received.length - shown.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -722,7 +737,7 @@ class _HomeScreenState extends State<HomeScreen> {
             alignment: Alignment.centerRight,
             child: TextButton(
               onPressed: _openTrades,
-              child: Text('View all ${_receivedOffers.length} offers'),
+              child: Text('View all ${received.length} offers'),
             ),
           ),
       ],
@@ -932,8 +947,8 @@ class _BrandTitle extends StatelessWidget {
   }
 }
 
-/// The greeting under the toolbar. It is pinned to the bottom of its box, with
-/// space above the curve, so the text never touches the curved edge.
+/// The greeting under the toolbar, pinned to the bottom of its box so the
+/// text never touches the curved edge.
 class _HeaderGreeting extends StatelessWidget implements PreferredSizeWidget {
   const _HeaderGreeting({required this.firstName, required this.height});
 

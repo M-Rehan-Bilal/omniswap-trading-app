@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/trade_rating.dart';
+import 'app_events.dart';
 
 /// An error the user can read. The message is shown as-is.
 class RatingException implements Exception {
@@ -53,6 +54,7 @@ class RatingService {
     } on PostgrestException catch (e) {
       throw _failure('rate_trade_partner', e);
     }
+    AppEvents.instance.markChanged({AppDataKind.trades});
   }
 
   /// The user skipped the rating. This is final.

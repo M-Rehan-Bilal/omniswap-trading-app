@@ -4,21 +4,19 @@ import '../models/item_condition.dart';
 import '../models/offer_summary.dart';
 import '../models/post_details.dart';
 import '../models/post_offer.dart';
+import 'photo_urls.dart';
 
 /// Reads every offer on a post.
 ///
 /// get_post_offers() returns snapshot ids and photo counts, never storage
 /// keys. Photo keys come from get_offer_photo_keys(), which returns only the
-/// photos this user may read. Each key is then signed. Storage RLS checks the
-/// same rule again, so a signed URL is refused if the rule no longer holds.
+/// photos this user may read. Each key is then signed through PhotoUrls, and
+/// storage RLS checks the same rule again.
 class PostOffersService {
   PostOffersService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
-
-  static const String _imageBucket = 'item-images';
-  static const int _signedUrlSeconds = 60 * 60;
 
   /// Same limit as get_offer_photo_keys() in the database.
   static const int _idsPerCall = 200;
@@ -122,22 +120,8 @@ class PostOffersService {
     );
   }
 
-  Future<Map<String, String>> _signPaths(Set<String> paths) async {
-    if (paths.isEmpty) return {};
-
-    final storage = _client.storage.from(_imageBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo. The item shows a placeholder.
-      }
-    }));
-
-    return urls;
-  }
+  Future<Map<String, String>> _signPaths(Set<String> paths) =>
+      PhotoUrls.instance.signAll(paths);
 }
 
 List<Map<String, dynamic>> _maps(Object? value) => [

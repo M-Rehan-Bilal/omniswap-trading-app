@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/item_condition.dart';
 import '../models/offer_details.dart';
 import '../models/post_details.dart';
+import 'photo_urls.dart';
 
 const OfferPerson _unknownPerson = OfferPerson(
   name: 'Unknown user',
@@ -24,9 +25,6 @@ class OfferDetailsService {
       : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
-
-  static const String _imageBucket = 'item-images';
-  static const int _signedUrlSeconds = 60 * 60;
 
   Future<OfferDetails> fetchOffer(String offerId) async {
     final me = _client.auth.currentUser?.id;
@@ -87,7 +85,7 @@ class OfferDetailsService {
       for (final item in [...offeredRaw, ...postRaw])
         ..._strings(item['photo_keys']),
     };
-    final urls = await _signPaths(paths);
+    final urls = await PhotoUrls.instance.signAll(paths);
 
     return (
     offered: _toItems(offeredRaw, urls),
@@ -155,24 +153,6 @@ class OfferDetailsService {
       debugPrint('Offer contact not available: $e');
       return null;
     }
-  }
-
-  /// Signed URL for each private photo path. Paths that fail are left out.
-  Future<Map<String, String>> _signPaths(Set<String> paths) async {
-    if (paths.isEmpty) return {};
-
-    final storage = _client.storage.from(_imageBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo. The item shows a placeholder.
-      }
-    }));
-
-    return urls;
   }
 }
 

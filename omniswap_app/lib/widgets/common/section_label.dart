@@ -16,20 +16,28 @@ class SectionLabel extends StatelessWidget {
 
 /// Heading above a form input.
 ///
-/// When [optional] is true, a small "Optional" tag sits directly after the
-/// label, so the user reads the field name and its status together.
+/// When [optional] is true, a small "Optional" tag sits right after the label.
+/// [counter] sits at the right end of the same row, for example a
+/// CharacterCounter or a photo count. Because it sits above the field, it
+/// stays visible while the user types.
 class FieldLabel extends StatelessWidget {
-  const FieldLabel(this.text, {super.key, this.optional = false});
+  const FieldLabel(
+      this.text, {
+        super.key,
+        this.optional = false,
+        this.counter,
+      });
 
   final String text;
   final bool optional;
+  final Widget? counter;
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final colors = context.colors;
 
-    return Wrap(
+    final label = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.xs,
@@ -57,6 +65,18 @@ class FieldLabel extends StatelessWidget {
               ),
             ),
           ),
+      ],
+    );
+
+    final trailing = counter;
+    if (trailing == null) return label;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(child: label),
+        const SizedBox(width: AppSpacing.sm),
+        trailing,
       ],
     );
   }

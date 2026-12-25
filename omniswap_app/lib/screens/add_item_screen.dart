@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 
+import '../config/app_limits.dart';
 import '../models/item_condition.dart';
 import '../services/item_service.dart';
 import '../theme/theme.dart';
@@ -18,6 +20,15 @@ class AddItemResult {
   final bool posted;
 }
 
+/// One photo picked on this screen. Its key is unique, so the grid keeps
+/// each photo's tile with it when photos are reordered.
+class _PickedPhoto {
+  _PickedPhoto(this.bytes);
+
+  final Uint8List bytes;
+  final Key key = UniqueKey();
+}
+
 class AddItemScreen extends StatefulWidget {
   const AddItemScreen({super.key});
 
@@ -31,7 +42,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
 
-  final List<Uint8List> _photos = [];
+  /// Photos in display order. The first one is the cover, and it is saved first.
+  final List<_PickedPhoto> _photos = [];
   ItemCondition? _condition;
   int _manufactureYear = kYearNotSet;
   bool _saving = false;
@@ -54,17 +66,30 @@ class _AddItemScreenState extends State<AddItemScreen> {
   // ---------------------------------------------------------------------------
 
   Future<void> _addPhoto() async {
+    if (_saving) return;
     if (_photos.length >= ItemService.maxPhotos) {
       _showMessage('You can add up to ${ItemService.maxPhotos} photos.');
       return;
     }
     final bytes = await pickPhotoBytes(context);
     if (bytes == null || !mounted) return;
-    setState(() => _photos.add(bytes));
+    setState(() => _photos.add(_PickedPhoto(bytes)));
   }
 
   void _removePhoto(int index) {
+    if (_saving) return;
     setState(() => _photos.removeAt(index));
+  }
+
+  /// Makes the photo at [index] the cover by moving it to the front. The
+  /// other photos keep their order. Nothing is uploaded until save, so this
+  /// only changes the list.
+  void _setCover(int index) {
+    if (_saving || index <= 0 || index >= _photos.length) return;
+    setState(() {
+      final photo = _photos.removeAt(index);
+      _photos.insert(0, photo);
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -107,8 +132,11 @@ class _AddItemScreenState extends State<AddItemScreen> {
         description: description,
         condition: condition,
         manufactureYear: year,
-        photos: List.unmodifiable(_photos),
+        // List order is upload order, so the cover is the first photo.
+        photos: List.unmodifiable([for (final photo in _photos) photo.bytes]),
       );
+    } on ItemException catch (e) {
+      _showMessage(e.message);
     } catch (_) {
       _showMessage('Could not save the item. Please try again.');
     }
@@ -155,11 +183,20 @@ class _AddItemScreenState extends State<AddItemScreen> {
             children: [
               _buildPhotoSection(),
               const SizedBox(height: AppSpacing.xl),
-              const FieldLabel('Title'),
+              FieldLabel(
+                'Title',
+                counter: CharacterCounter(
+                  controller: _titleController,
+                  maxLength: kMaxItemTitleLength,
+                ),
+              ),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _titleController,
                 enabled: !_saving,
+                maxLength: kMaxItemTitleLength,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: hideCharCounter,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   hintText: 'e.g. PlayStation 5',
@@ -174,20 +211,30 @@ class _AddItemScreenState extends State<AddItemScreen> {
                 _saving ? null : (c) => setState(() => _condition = c),
               ),
               const SizedBox(height: AppSpacing.xl),
-              const FieldLabel('Description', optional: true),
+              FieldLabel(
+                'Description',
+                optional: true,
+                counter: CharacterCounter(
+                  controller: _descriptionController,
+                  maxLength: kMaxItemDescriptionLength,
+                ),
+              ),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _descriptionController,
                 enabled: !_saving,
                 minLines: 3,
                 maxLines: 5,
+                maxLength: kMaxItemDescriptionLength,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: hideCharCounter,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   hintText: 'Add a description',
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
-              FieldLabel('Manufacture year', optional: true),
+              const FieldLabel('Manufacture year', optional: true),
               const SizedBox(height: AppSpacing.sm),
               ManufactureYearDropdown(
                 value: _manufactureYear,
@@ -207,23 +254,22 @@ class _AddItemScreenState extends State<AddItemScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Expanded(child: FieldLabel('Photos')),
-            Text(
-              '${_photos.length}/${ItemService.maxPhotos}',
-              style: context.texts.bodySmall,
-            ),
-          ],
+        FieldLabel(
+          'Photos',
+          counter: StatusChip(
+            label: '${_photos.length}/${ItemService.maxPhotos}',
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         PhotoGrid(
           photoCount: _photos.length,
           maxPhotos: ItemService.maxPhotos,
+          keyFor: (index) => _photos[index].key,
           onAdd: _saving ? null : _addPhoto,
           onRemove: _saving ? null : _removePhoto,
+          onSetCover: _saving ? null : _setCover,
           photoBuilder: (_, index) =>
-              Image.memory(_photos[index], fit: BoxFit.cover),
+              Image.memory(_photos[index].bytes, fit: BoxFit.cover),
         ),
       ],
     );

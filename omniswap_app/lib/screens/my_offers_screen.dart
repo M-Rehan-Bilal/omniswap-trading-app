@@ -1,8 +1,11 @@
+// lib/screens/my_offers_screen.dart
 import 'package:flutter/material.dart';
 
 import '../models/offer_summary.dart';
 import '../models/trade_summary.dart';
+import '../navigation/omni_nav.dart';
 import '../services/offers_service.dart';
+import '../services/offers_store.dart';
 import '../services/trade_list_service.dart';
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
@@ -10,12 +13,13 @@ import '../widgets/omni_bottom_bar.dart';
 import 'history_screen.dart';
 import 'offer_details_screen.dart';
 import 'trade_screen.dart';
-import '../navigation/omni_nav.dart';
 
 /// The Trades tab. It shows only current items: pending offers I sent,
-/// pending offers made to me, and trades still open. That includes direct
-/// trades, cycles still waiting for acceptance, and cycles in progress.
-/// Closed items live in the History screen.
+/// pending offers made to me, and trades still open. Closed items live in the
+/// History screen.
+///
+/// Offers come from OffersStore, which is shared with Home, so both screens
+/// always show the same offers.
 class MyOffersScreen extends StatefulWidget {
   const MyOffersScreen({super.key, this.service, this.tradeService});
 
@@ -27,13 +31,17 @@ class MyOffersScreen extends StatefulWidget {
   State<MyOffersScreen> createState() => _MyOffersScreenState();
 }
 
-class _MyOffersScreenState extends State<MyOffersScreen> {
+class _MyOffersScreenState extends State<MyOffersScreen>
+    with TabRefresh<MyOffersScreen> {
+  @override
+  OmniTab get tab => OmniTab.trades;
+
+  @override
+  Future<void> reloadTab() => _reloadAll(showSpinner: false);
+
   late final OffersService _service;
   late final TradeListService _tradeService;
-
-  List<OfferSummary> _offers = [];
-  bool _loading = true;
-  String? _error;
+  final OffersStore _store = OffersStore.instance;
 
   List<TradeSummary> _trades = [];
   bool _tradesLoading = true;
@@ -47,54 +55,26 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
     super.initState();
     _service = widget.service ?? OffersService();
     _tradeService = widget.tradeService ?? TradeListService();
-    _refreshAll();
+    _reloadAll();
   }
-
-  // Current items only. Closed ones are in History.
-  List<OfferSummary> get _sent =>
-      [for (final o in _offers) if (o.isSent && o.isPending) o];
-
-  List<OfferSummary> get _received =>
-      [for (final o in _offers) if (!o.isSent && o.isPending) o];
-
-  List<TradeSummary> get _openTrades =>
-      [for (final t in _trades) if (t.isActive) t];
 
   // ---------------------------------------------------------------------------
   // Data
   // ---------------------------------------------------------------------------
 
-  Future<void> _refreshAll({bool showSpinner = true}) async {
-    await Future.wait([
-      _load(showSpinner: showSpinner),
+  Future<void> _reloadAll({bool showSpinner = true}) async {
+    await Future.wait<void>([
       _loadTrades(showSpinner: showSpinner),
+      _store.refresh(),
     ]);
   }
 
-  Future<void> _load({bool showSpinner = true}) async {
-    if (showSpinner) setState(() => _loading = true);
-    try {
-      final offers = await _service.fetchOffers();
-      if (!mounted) return;
-      setState(() {
-        _offers = offers;
-        _error = null;
-        _loading = false;
-      });
-    } catch (e) {
-      debugPrint('My offers load failed: $e');
-      if (!mounted) return;
-      setState(() {
-        _error = 'Could not load your offers.';
-        _loading = false;
-      });
-    }
-  }
-
   Future<void> _loadTrades({bool showSpinner = true}) async {
-    if (showSpinner) setState(() => _tradesLoading = true);
+    if (showSpinner && mounted) setState(() => _tradesLoading = true);
     try {
-      final trades = await _tradeService.fetchMyTrades();
+      final trades = await _tradeService.fetchMyTrades(
+        statuses: const ['proposed', 'pending'],
+      );
       if (!mounted) return;
       setState(() {
         _trades = trades;
@@ -116,35 +96,41 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
   // ---------------------------------------------------------------------------
 
   Future<void> _openDetails(OfferSummary offer) async {
-    final changed = await Navigator.push<bool>(
+    await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => OfferDetailsScreen(offer: offer, service: _service),
       ),
     );
-    // Accepting an offer creates a trade, so refresh both lists.
-    if (changed == true) _refreshAll(showSpinner: false);
+    if (!mounted) return;
+    // The offer may have been accepted, declined or found closed. Reload.
+    _reloadAll(showSpinner: false);
   }
 
   Future<void> _closeOffer(OfferSummary offer) async {
     if (_busyId != null) return;
     setState(() => _busyId = offer.id);
-    final done = await closeOfferWithConfirm(context, offer, _service);
+
+    final outcome = await closeOfferWithConfirm(context, offer, _service);
     if (!mounted) return;
+
+    // Whatever the server said, this offer is no longer pending for the
+    // user. Remove it at once. The store reload then confirms the list.
+    if (outcome != OfferCloseOutcome.dismissed) {
+      _store.forget(offer.id);
+    }
     setState(() => _busyId = null);
-    if (done) _refreshAll(showSpinner: false);
   }
 
-  /// Opens the trade screen: trade code and verification for a pending
-  /// trade, or accept / decline for a cycle proposal.
-  /// Refreshes on return, because accepting or verifying can change a trade.
+  /// Opens the trade screen. Refreshes on return, because accepting or
+  /// verifying can change both lists.
   Future<void> _openTrade(TradeSummary trade) async {
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => TradeScreen(tradeId: trade.id)),
     );
     if (!mounted) return;
-    _refreshAll(showSpinner: false);
+    _reloadAll(showSpinner: false);
   }
 
   void _openHistory() {
@@ -164,75 +150,86 @@ class _MyOffersScreenState extends State<MyOffersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sent = _sent;
-    final received = _received;
-    final trades = _openTrades;
-
     return DefaultTabController(
       length: 3,
-      child: OmniScaffold(
-        appBar: OmniAppBar(
-          title: const Text('My Offers'),
-          isRoot: true,
-          actions: [
-            IconButton(
-              tooltip: 'History',
-              icon: const Icon(Icons.history_rounded),
-              onPressed: _openHistory,
+      child: ListenableBuilder(
+        listenable: _store,
+        builder: (context, _) {
+          final sent = _store.sent;
+          final received = _store.received;
+          final trades = [for (final t in _trades) if (t.isActive) t];
+          final offersEmpty = _store.pending.isEmpty;
+
+          return OmniScaffold(
+            appBar: OmniAppBar(
+              title: const Text('My Offers'),
+              isRoot: true,
+              actions: [
+                IconButton(
+                  tooltip: 'History',
+                  icon: const Icon(Icons.history_rounded),
+                  onPressed: _openHistory,
+                ),
+              ],
+              bottom: TabBar(
+                labelPadding:
+                const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+                tabs: [
+                  _CountTab(label: 'Sent', count: sent.length),
+                  _CountTab(label: 'Received', count: received.length),
+                  _CountTab(label: 'Trades', count: trades.length),
+                ],
+              ),
             ),
-          ],
-          bottom: TabBar(
-            labelPadding:
-            const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-            tabs: [
-              _CountTab(label: 'Sent', count: sent.length),
-              _CountTab(label: 'Received', count: received.length),
-              _CountTab(label: 'Trades', count: trades.length),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          children: [
-            _OfferList(
-              offers: sent,
-              emptyText: 'No pending offers you have sent.\n'
-                  'Past offers are in History.',
-              busyId: _busyId,
-              loading: _loading && _offers.isEmpty,
-              error: _offers.isEmpty ? _error : null,
-              onRefresh: () => _refreshAll(showSpinner: false),
-              onView: _openDetails,
-              onClose: _closeOffer,
+            body: TabBarView(
+              children: [
+                _OfferList(
+                  offers: sent,
+                  emptyText: 'No pending offers you have sent.\n'
+                      'Past offers are in History.',
+                  busyId: _busyId,
+                  loading: _store.loading && offersEmpty,
+                  error: offersEmpty && _store.failed
+                      ? 'Could not load your offers.'
+                      : null,
+                  onRefresh: () => _reloadAll(showSpinner: false),
+                  onView: _openDetails,
+                  onClose: _closeOffer,
+                ),
+                _OfferList(
+                  offers: received,
+                  emptyText: 'No offers waiting for your answer.\n'
+                      'Past offers are in History.',
+                  busyId: _busyId,
+                  loading: _store.loading && offersEmpty,
+                  error: offersEmpty && _store.failed
+                      ? 'Could not load your offers.'
+                      : null,
+                  onRefresh: () => _reloadAll(showSpinner: false),
+                  onView: _openDetails,
+                  onClose: _closeOffer,
+                ),
+                _TradeList(
+                  trades: trades,
+                  loading: _tradesLoading && _trades.isEmpty,
+                  error: _trades.isEmpty ? _tradesError : null,
+                  onRefresh: () => _reloadAll(showSpinner: false),
+                  onOpen: _openTrade,
+                ),
+              ],
             ),
-            _OfferList(
-              offers: received,
-              emptyText: 'No offers waiting for your answer.\n'
-                  'Past offers are in History.',
-              busyId: _busyId,
-              loading: _loading && _offers.isEmpty,
-              error: _offers.isEmpty ? _error : null,
-              onRefresh: () => _refreshAll(showSpinner: false),
-              onView: _openDetails,
-              onClose: _closeOffer,
+            floatingActionButton: FloatingActionButton(
+              onPressed: () => Navigator.pushNamed(context, '/add-item'),
+              child: const Icon(Icons.add, size: 30),
             ),
-            _TradeList(
-              trades: trades,
-              loading: _tradesLoading && _trades.isEmpty,
-              error: _trades.isEmpty ? _tradesError : null,
-              onRefresh: () => _refreshAll(showSpinner: false),
-              onOpen: _openTrade,
+            floatingActionButtonLocation:
+            FloatingActionButtonLocation.centerDocked,
+            bottomNavigationBar: OmniBottomBar(
+              selected: OmniTab.trades,
+              onSelect: _onTab,
             ),
-          ],
-        ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: () => Navigator.pushNamed(context, '/add-item'),
-          child: const Icon(Icons.add, size: 30),
-        ),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
-        bottomNavigationBar: OmniBottomBar(
-          selected: OmniTab.trades,
-          onSelect: _onTab,
-        ),
+          );
+        },
       ),
     );
   }

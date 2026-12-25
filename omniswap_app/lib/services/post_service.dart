@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config/app_limits.dart';
+import 'app_events.dart';
 import 'trade_service.dart' show normalizeModelKey;
 
 /// An error the user can read. The message is shown as-is.
@@ -19,7 +20,7 @@ class PostService {
 
   final SupabaseClient _client;
 
-  /// Creates one post for a bundle of items, with its wanted entries.
+  /// Creates one post for a set of items, with its wanted entries.
   /// Each inner list in [wantGroups] is one entry: a single name, or a bundle.
   /// Returns the new post id.
   Future<String> createPost({
@@ -50,12 +51,13 @@ class PostService {
     }
 
     try {
-      final postId = await _client.rpc('create_post', params: {
+      final postId = (await _client.rpc('create_post', params: {
         'p_item_ids': itemIds,
         'p_accepts_outside_wants': acceptsOutsideWants,
         'p_want_groups': cleanGroups,
-      });
-      return postId as String;
+      })) as String;
+      AppEvents.instance.markChanged({AppDataKind.listings});
+      return postId;
     } on PostgrestException catch (e) {
       throw PostException(_messageFor(e));
     }
@@ -69,6 +71,7 @@ class PostService {
     } on PostgrestException catch (e) {
       throw PostException(_messageFor(e));
     }
+    AppEvents.instance.markChanged({AppDataKind.listings, AppDataKind.offers});
   }
 
   /// Cleans each wanted entry: trims names, drops blanks, removes repeats

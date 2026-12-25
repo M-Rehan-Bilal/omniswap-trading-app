@@ -8,6 +8,7 @@ import '../services/trade_service.dart' show normalizeModelKey;
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/item_picker_sheet.dart';
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 
 /// Whether the entry being added is a single item or a bundle.
 enum _WantMode { single, bundle }
@@ -526,6 +527,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
   }
 
   /// The input for the current mode, plus the bundle controls in bundle mode.
+  /// The counter sits in the label row above the field, like the item forms.
   Widget _buildComposer({required bool enabled}) {
     final colors = context.colors;
     final isBundle = _mode == _WantMode.bundle;
@@ -536,12 +538,23 @@ class _PostItemScreenState extends State<PostItemScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          FieldLabel(
+            isBundle ? 'Bundle item' : 'Wanted item',
+            counter: CharacterCounter(
+              controller: _wantController,
+              maxLength: kMaxWantLength,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: _wantController,
                   enabled: enabled,
+                  maxLength: kMaxWantLength,
+                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                  buildCounter: hideCharCounter,
                   textInputAction: TextInputAction.done,
                   textCapitalization: TextCapitalization.words,
                   onSubmitted: (_) => _addFromField(),

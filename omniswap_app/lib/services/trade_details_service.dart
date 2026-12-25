@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/item_condition.dart';
 import '../models/offer_details.dart';
 import '../models/post_details.dart';
+import 'photo_urls.dart';
 
 /// One item moving in a trade, with the details and photos it had when the
 /// trade was made, plus who gives it and who receives it.
@@ -30,25 +31,27 @@ class TradeDetailsService {
 
   final SupabaseClient _client;
 
-  static const String _imageBucket = 'item-images';
-  static const int _signedUrlSeconds = 60 * 60;
-
   static const String _snapshotFields =
       'title, description, item_condition, manufacture_year, photo_keys, is_legacy';
 
   /// Every item in the trade, with the details and photos it had when the
-  /// trade was made, sorted by title.
+  /// trade was made, sorted by title. All photos are signed in one batch.
   Future<List<TradeExchange>> fetchExchanges(String tradeId) async {
-    final rows = await _client
+    final rows = _maps(await _client
         .from('trade_items')
         .select('item_id, giver_user_id, receiver_user_id, '
         'item_snapshots($_snapshotFields)')
-        .eq('trade_id', tradeId);
+        .eq('trade_id', tradeId));
 
-    final exchanges = await Future.wait<TradeExchange>([
-      for (final row in _maps(rows)) _toExchange(row),
-    ]);
+    final keys = <String>{
+      for (final row in rows)
+        ..._strings(
+          (row['item_snapshots'] as Map<String, dynamic>)['photo_keys'],
+        ),
+    };
+    final urls = await PhotoUrls.instance.signAll(keys);
 
+    final exchanges = [for (final row in rows) _toExchange(row, urls)];
     exchanges.sort((a, b) => a.item.title
         .toLowerCase()
         .compareTo(b.item.title.toLowerCase()));
@@ -82,22 +85,21 @@ class TradeDetailsService {
     }
   }
 
-  Future<TradeExchange> _toExchange(Map<String, dynamic> row) async {
+  TradeExchange _toExchange(Map<String, dynamic> row, Map<String, String> urls) {
     final snapshot = row['item_snapshots'] as Map<String, dynamic>;
-    final item = await _toItem({...snapshot, 'id': row['item_id']});
     return TradeExchange(
-      item: item,
+      item: _toItem({...snapshot, 'id': row['item_id']}, urls),
       giverId: row['giver_user_id'] as String,
       receiverId: row['receiver_user_id'] as String,
     );
   }
 
-  Future<PostDetailItem> _toItem(Map<String, dynamic> raw) async {
-    final keys = [
-      for (final key in (raw['photo_keys'] as List<dynamic>? ?? const []))
-        key as String,
-    ];
-    final urls = await Future.wait(keys.map(_signPath));
+  PostDetailItem _toItem(Map<String, dynamic> raw, Map<String, String> urls) {
+    final photoUrls = <String>[];
+    for (final key in _strings(raw['photo_keys'])) {
+      final url = urls[key];
+      if (url != null) photoUrls.add(url);
+    }
 
     return PostDetailItem(
       id: raw['id'] as String,
@@ -106,24 +108,16 @@ class TradeDetailsService {
       condition: ItemCondition.fromDb(raw['item_condition'] as String),
       manufactureYear: raw['manufacture_year'] as int?,
       isLegacy: raw['is_legacy'] as bool? ?? false,
-      // Skip any photo whose signed URL failed.
-      photoUrls: [for (final url in urls) if (url != null) url],
+      photoUrls: photoUrls,
     );
-  }
-
-  /// Signed URL for one private photo, or null if signing fails.
-  Future<String?> _signPath(String path) async {
-    try {
-      return await _client.storage
-          .from(_imageBucket)
-          .createSignedUrl(path, _signedUrlSeconds);
-    } catch (_) {
-      return null;
-    }
   }
 }
 
 List<Map<String, dynamic>> _maps(Object? value) => [
   for (final e in (value as List<dynamic>? ?? const <dynamic>[]))
     e as Map<String, dynamic>,
+];
+
+List<String> _strings(Object? value) => [
+  for (final e in (value as List<dynamic>? ?? const <dynamic>[])) e as String,
 ];

@@ -28,7 +28,13 @@ class BrowseScreen extends StatefulWidget {
   State<BrowseScreen> createState() => _BrowseScreenState();
 }
 
-class _BrowseScreenState extends State<BrowseScreen> {
+class _BrowseScreenState extends State<BrowseScreen>
+    with TabRefresh<BrowseScreen> {
+  @override
+  OmniTab get tab => OmniTab.browse;
+
+  @override
+  Future<void> reloadTab() => _reload();
   static const Duration _searchDelay = Duration(milliseconds: 400);
 
   final BrowseService _service = BrowseService();

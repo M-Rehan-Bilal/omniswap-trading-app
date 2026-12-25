@@ -30,7 +30,13 @@ class InventoryScreen extends StatefulWidget {
   State<InventoryScreen> createState() => _InventoryScreenState();
 }
 
-class _InventoryScreenState extends State<InventoryScreen> {
+class _InventoryScreenState extends State<InventoryScreen>
+    with TabRefresh<InventoryScreen> {
+  @override
+  OmniTab get tab => OmniTab.inventory;
+
+  @override
+  Future<void> reloadTab() => _load();
   final ItemService _service = ItemService();
   final PostService _postService = PostService();
 

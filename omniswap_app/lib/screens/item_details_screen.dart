@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 
 import '../config/app_limits.dart';
 import '../models/inventory_item.dart';
@@ -27,6 +28,9 @@ class _PhotoDraft {
   final String? url;
   final Uint8List? bytes;
 
+  /// Stable identity for the grid, so a reordered photo keeps its own tile.
+  final Key key = UniqueKey();
+
   bool get isNew => bytes != null;
 }
 
@@ -46,6 +50,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   late final TextEditingController _descriptionController;
   late ItemCondition _condition;
   late int _manufactureYear;
+
+  /// Photos in display order. The first one is the cover.
   late List<_PhotoDraft> _photos;
 
   int _photoIndex = 0;
@@ -146,7 +152,23 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   }
 
   void _removePhoto(int index) {
-    setState(() => _photos.removeAt(index));
+    setState(() {
+      _photos.removeAt(index);
+      if (_photoIndex >= _photos.length) {
+        _photoIndex = _photos.isEmpty ? 0 : _photos.length - 1;
+      }
+    });
+  }
+
+  /// Makes the photo at [index] the cover by moving it to the front. The
+  /// other photos keep their order. Nothing is saved until "Save changes".
+  void _setCover(int index) {
+    if (index <= 0 || index >= _photos.length) return;
+    setState(() {
+      final photo = _photos.removeAt(index);
+      _photos.insert(0, photo);
+    });
+    _showMessage('Cover updated. Save changes to keep it.');
   }
 
   Future<void> _save() async {
@@ -156,6 +178,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     }
 
     final title = _titleController.text.trim();
+    final description = _descriptionController.text.trim();
 
     if (_photos.isEmpty) {
       _showMessage('Keep at least one photo.');
@@ -168,17 +191,13 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
     final year = _manufactureYear == kYearNotSet ? null : _manufactureYear;
 
-    final keptPaths = [
+    // Every photo, in the order it should be saved. The first one is the cover.
+    final photos = [
       for (final photo in _photos)
-        if (!photo.isNew) photo.path!,
-    ];
-    final newPhotos = [
-      for (final photo in _photos)
-        if (photo.isNew) photo.bytes!,
-    ];
-    final removedPaths = [
-      for (final path in widget.item.photoPaths)
-        if (!keptPaths.contains(path)) path,
+        if (photo.isNew)
+          ItemPhotoEdit.added(photo.bytes!)
+        else
+          ItemPhotoEdit.existing(photo.path!),
     ];
 
     setState(() => _saving = true);
@@ -186,12 +205,11 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       await _service.saveItemEdit(
         itemId: widget.item.id,
         title: title,
-        description: _descriptionController.text.trim(),
+        description: description,
         condition: _condition,
         manufactureYear: year,
-        keptPaths: keptPaths,
-        removedPaths: removedPaths,
-        newPhotos: newPhotos,
+        photos: photos,
+        originalPaths: List<String>.of(widget.item.photoPaths),
       );
 
       if (!mounted) return;
@@ -276,11 +294,22 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
               ],
               _buildPhotos(canEdit),
               const SizedBox(height: AppSpacing.xl),
-              const FieldLabel('Title'),
+              FieldLabel(
+                'Title',
+                counter: _editing
+                    ? CharacterCounter(
+                  controller: _titleController,
+                  maxLength: kMaxItemTitleLength,
+                )
+                    : null,
+              ),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _titleController,
                 enabled: canEdit,
+                maxLength: kMaxItemTitleLength,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: hideCharCounter,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(hintText: 'Item title'),
               ),
@@ -294,13 +323,25 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                     : null,
               ),
               const SizedBox(height: AppSpacing.xl),
-              const FieldLabel('Description', optional: true),
+              FieldLabel(
+                'Description',
+                optional: true,
+                counter: _editing
+                    ? CharacterCounter(
+                  controller: _descriptionController,
+                  maxLength: kMaxItemDescriptionLength,
+                )
+                    : null,
+              ),
               const SizedBox(height: AppSpacing.sm),
               TextField(
                 controller: _descriptionController,
                 enabled: canEdit,
                 minLines: 3,
                 maxLines: 5,
+                maxLength: kMaxItemDescriptionLength,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: hideCharCounter,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   hintText: 'Add a description',
@@ -334,8 +375,8 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     return _editing ? _buildPhotoEditor(canEdit) : _buildCarousel();
   }
 
-  /// View mode: a swipeable carousel with dots. Tap a photo, or the counter,
-  /// to open it full screen, the same as on the other item pages.
+  /// View mode: a swipeable carousel with dots. The first photo carries a
+  /// "Cover" label. Tap a photo, or the counter, to open it full screen.
   Widget _buildCarousel() {
     final hasPhotos = _photos.isNotEmpty;
 
@@ -362,6 +403,16 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                   ),
                 )
                     : const ItemPhoto(url: null, iconSize: 56),
+                if (hasPhotos && _photoIndex == 0)
+                  Positioned(
+                    top: AppSpacing.md,
+                    left: AppSpacing.md,
+                    child: StatusChip(
+                      label: 'Cover',
+                      tone: ChipTone.accent,
+                      icon: Icons.star_rounded,
+                    ),
+                  ),
                 if (hasPhotos)
                   Positioned(
                     bottom: AppSpacing.md,
@@ -386,27 +437,27 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     );
   }
 
-  /// Edit mode: every photo in a grid, with a remove button on each and an
-  /// add tile at the end while there is room.
+  /// Edit mode: every photo in a grid. The first photo is the cover. Tap any
+  /// other photo to make it the cover, × to remove one, and the add tile at
+  /// the end while there is room.
   Widget _buildPhotoEditor(bool canEdit) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Expanded(child: FieldLabel('Photos')),
-            Text(
-              '${_photos.length}/$kMaxPhotosPerItem',
-              style: context.texts.bodySmall,
-            ),
-          ],
+        FieldLabel(
+          'Photos',
+          counter: StatusChip(
+            label: '${_photos.length}/$kMaxPhotosPerItem',
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         PhotoGrid(
           photoCount: _photos.length,
           maxPhotos: kMaxPhotosPerItem,
+          keyFor: (index) => _photos[index].key,
           onAdd: canEdit ? _addPhoto : null,
           onRemove: canEdit ? _removePhoto : null,
+          onSetCover: canEdit ? _setCover : null,
           photoBuilder: (_, index) {
             final draft = _photos[index];
             return draft.isNew

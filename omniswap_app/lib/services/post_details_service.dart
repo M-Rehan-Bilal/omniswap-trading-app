@@ -3,15 +3,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/item_condition.dart';
 import '../models/post_details.dart';
 import '../models/post_listing.dart';
+import 'photo_urls.dart';
 
 class PostDetailsService {
   PostDetailsService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
-
-  static const String _imageBucket = 'item-images';
-  static const int _signedUrlSeconds = 60 * 60;
 
   // `wants` carries group_id so single wants and bundles can be told apart.
   static const String _postSelect = 'id, owner_id, accepts_outside_wants, '
@@ -22,6 +20,9 @@ class PostDetailsService {
   static const String _itemSelect =
       'id, title, description, item_condition, manufacture_year, status, '
       'item_images(position, storage_key)';
+
+  static const String _ownerSelect =
+      'display_name, avatar_url, rating, country, area, city';
 
   String? get currentUserId => _client.auth.currentUser?.id;
 
@@ -51,45 +52,29 @@ class PostDetailsService {
       ..sort((a, b) => _lower(a['title']).compareTo(_lower(b['title'])));
     if (rawItems.isEmpty) return null;
 
-    // Load every item, and all of its photos, at the same time.
-    final items = await Future.wait(rawItems.map(_toItem));
+    final ownerId = row['owner_id'] as String;
+    final isOwner = ownerId == currentUserId;
+
+    // Start the photo, owner and contact requests together. All photos are
+    // signed in one batch. The owner does not need their own contact number.
+    final urlFuture = PhotoUrls.instance.signAll(_photoPaths(rawItems));
+    final ownerFuture = _fetchOwner(ownerId);
+    final phoneFuture =
+    isOwner ? Future<String?>.value(null) : _fetchContact(postId);
+
+    final urls = await urlFuture;
+    final owner = await ownerFuture;
+    final phone = await phoneFuture;
 
     // Single wants and bundles, sorted by label.
     final bundles = WantBundle.fromRows(_maps(row['wants']));
 
-    // public_profiles hides the phone number and email.
-    final ownerId = row['owner_id'] as String;
-    final ownerRow = await _client
-        .from('public_profiles')
-        .select('display_name, avatar_url, rating, country, area, city')
-        .eq('id', ownerId)
-        .single();
-
-    // The phone number comes from a function that only returns it for
-    // active posts, to signed-in users, or to a trade partner.
-    // The owner does not need their own contact number, so skip the call.
-    final isOwner = ownerId == currentUserId;
-    final String? phone = isOwner
-        ? null
-        : (await _client.rpc(
-      'get_post_contact',
-      params: {'p_post_id': postId},
-    )) as String?;
-
     return PostDetails(
       postId: row['id'] as String,
       ownerId: ownerId,
-      owner: PostOwner(
-        name: ownerRow['display_name'] as String,
-        avatarUrl: ownerRow['avatar_url'] as String?,
-        rating: (ownerRow['rating'] as num).toDouble(),
-        country: ownerRow['country'] as String,
-        area: ownerRow['area'] as String,
-        city: ownerRow['city'] as String,
-        phone: phone,
-      ),
+      owner: _toOwner(owner, phone),
       acceptsOutsideWants: row['accepts_outside_wants'] as bool,
-      items: items,
+      items: [for (final raw in rawItems) _toItem(raw, urls)],
       wants: [for (final bundle in bundles) bundle.label],
       wantGroups: [for (final bundle in bundles) bundle.names],
     );
@@ -112,40 +97,71 @@ class PostDetailsService {
         .maybeSingle();
     if (row == null) return null;
 
-    final item = await _toItem(row);
-
-    final ownerRow = await _client
-        .from('public_profiles')
-        .select('display_name, avatar_url, rating, country, area, city')
-        .eq('id', me)
-        .single();
+    final urlFuture = PhotoUrls.instance.signAll(_photoPaths([row]));
+    final owner = await _fetchOwner(me);
+    final urls = await urlFuture;
 
     return PostDetails(
       postId: '${PostListing.inventoryLegPrefix}$itemId',
       ownerId: me,
-      owner: PostOwner(
-        name: ownerRow['display_name'] as String,
-        avatarUrl: ownerRow['avatar_url'] as String?,
-        rating: (ownerRow['rating'] as num).toDouble(),
-        country: ownerRow['country'] as String,
-        area: ownerRow['area'] as String,
-        city: ownerRow['city'] as String,
-        phone: null,
-      ),
+      owner: _toOwner(owner, null),
       acceptsOutsideWants: false,
-      items: [item],
+      items: [_toItem(row, urls)],
       wants: const [],
       wantGroups: const [],
     );
   }
 
-  Future<PostDetailItem> _toItem(Map<String, dynamic> raw) async {
+  /// The public profile of the post owner. Never includes a phone number.
+  Future<Map<String, dynamic>> _fetchOwner(String ownerId) async {
+    return _client
+        .from('public_profiles')
+        .select(_ownerSelect)
+        .eq('id', ownerId)
+        .single();
+  }
+
+  /// The owner's WhatsApp number, or null when it is not available. A failure
+  /// here must not hide the post, so errors become null.
+  Future<String?> _fetchContact(String postId) async {
+    try {
+      final number = await _client.rpc(
+        'get_post_contact',
+        params: {'p_post_id': postId},
+      );
+      return number is String && number.isNotEmpty ? number : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  PostOwner _toOwner(Map<String, dynamic> row, String? phone) => PostOwner(
+    name: row['display_name'] as String,
+    avatarUrl: row['avatar_url'] as String?,
+    rating: (row['rating'] as num).toDouble(),
+    // Deleted accounts show no location, so these can be null.
+    country: (row['country'] as String?) ?? '',
+    area: (row['area'] as String?) ?? '',
+    city: (row['city'] as String?) ?? '',
+    phone: phone,
+  );
+
+  /// Every storage path of the photos in these item rows.
+  static List<String> _photoPaths(List<Map<String, dynamic>> items) => [
+    for (final item in items)
+      for (final image in _maps(item['item_images']))
+        image['storage_key'] as String,
+  ];
+
+  PostDetailItem _toItem(Map<String, dynamic> raw, Map<String, String> urls) {
     final images = _maps(raw['item_images'])
       ..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
 
-    final urls = await Future.wait(
-      images.map((image) => _signPath(image['storage_key'] as String)),
-    );
+    final photoUrls = <String>[];
+    for (final image in images) {
+      final url = urls[image['storage_key'] as String];
+      if (url != null) photoUrls.add(url);
+    }
 
     return PostDetailItem(
       id: raw['id'] as String,
@@ -154,20 +170,8 @@ class PostDetailsService {
       condition: ItemCondition.fromDb(raw['item_condition'] as String),
       manufactureYear: raw['manufacture_year'] as int?,
       status: (raw['status'] as String?) ?? 'available',
-      // Skip any photo whose signed URL failed.
-      photoUrls: [for (final url in urls) if (url != null) url],
+      photoUrls: photoUrls,
     );
-  }
-
-  /// Signed URL for one private photo, or null if signing fails.
-  Future<String?> _signPath(String path) async {
-    try {
-      return await _client.storage
-          .from(_imageBucket)
-          .createSignedUrl(path, _signedUrlSeconds);
-    } catch (_) {
-      return null;
-    }
   }
 }
 

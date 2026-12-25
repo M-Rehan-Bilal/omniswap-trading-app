@@ -57,11 +57,7 @@ class _ReviewOfferScreenState extends State<ReviewOfferScreen> {
 
       // My Offers lives under the Trades tab. Go back to the root screen,
       // then open it.
-      navigator.pushNamedAndRemoveUntil<Object?>(
-        '/trades',
-            (route) => route.isFirst,
-        arguments: OmniNav.tabArgument,
-      );
+      OmniNav.showTab(navigator, OmniTab.trades);
     } on OfferException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {

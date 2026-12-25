@@ -323,18 +323,9 @@ class _PhotoArea extends StatelessWidget {
   final String? url;
   final IconData icon;
 
-  Widget _placeholder(BuildContext context) => Center(
-    child: Icon(
-      icon,
-      size: 44,
-      color: context.semantic.photoPlaceholderIcon,
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final semantic = context.semantic;
-    final photo = url;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.md),
@@ -349,17 +340,18 @@ class _PhotoArea extends StatelessWidget {
             ],
           ),
         ),
-        child: photo == null
-            ? _placeholder(context)
-            : Image.network(
-          photo,
-          fit: BoxFit.cover,
-          width: double.infinity,
-          height: double.infinity,
-          loadingBuilder: (context, child, progress) =>
-          progress == null ? child : _placeholder(context),
-          errorBuilder: (context, error, stackTrace) =>
-              _placeholder(context),
+        child: ItemPhoto(
+          url: url,
+          iconSize: 44,
+          // Shown while loading, when there is no photo, and on error. The
+          // gradient behind it stays visible.
+          placeholder: Center(
+            child: Icon(
+              icon,
+              size: 44,
+              color: semantic.photoPlaceholderIcon,
+            ),
+          ),
         ),
       ),
     );

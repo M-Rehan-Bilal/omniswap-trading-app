@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/trade_summary.dart';
+import 'photo_urls.dart';
 
 /// Loads every trade the signed-in user takes part in, in every status.
 ///
@@ -25,16 +26,18 @@ class TradeListService {
     return user.id;
   }
 
-  /// Trades still in progress or waiting for acceptance first, then the
-  /// rest. Newest first within each group.
-  Future<List<TradeSummary>> fetchMyTrades() async {
+  /// Trades in the given statuses, or all trades when [statuses] is null.
+  /// In-progress trades come first, newest first within each group.
+  Future<List<TradeSummary>> fetchMyTrades({List<String>? statuses}) async {
     final me = _me;
 
-    final tradeRows = _maps(await _client
+    var tradeQuery = _client
         .from('trades')
         .select('id, status, trade_type, created_at, ended_at, verify_by, '
-        'cancel_reason')
-        .order('created_at', ascending: false));
+        'cancel_reason');
+    if (statuses != null) tradeQuery = tradeQuery.inFilter('status', statuses);
+    final tradeRows =
+    _maps(await tradeQuery.order('created_at', ascending: false));
     if (tradeRows.isEmpty) return [];
 
     final ids = [for (final row in tradeRows) row['id'] as String];
@@ -68,7 +71,6 @@ class TradeListService {
     }
     final names = await _loadNames(otherIds);
 
-    // First pass: read the rows. Photo paths are signed in one batch after.
     final drafts = <_TradeDraft>[];
     for (final trade in tradeRows) {
       final id = trade['id'] as String;
@@ -92,8 +94,6 @@ class TradeListService {
         } else if (receiver == me) {
           receiving.add(entry);
         }
-        // Otherwise the item moves between two other people in a cycle,
-        // so it is not part of my side of the trade.
       }
 
       final mine = mineByTrade[id];
@@ -160,6 +160,9 @@ class TradeListService {
     return summaries;
   }
 
+  Future<Map<String, String>> _signPaths(Set<String> paths) =>
+      PhotoUrls.instance.signAll(paths);
+
   /// Display names for the other people in these trades.
   /// public_profiles hides phone numbers and emails. A deleted account keeps
   /// its row, so its name shows as "Deleted user".
@@ -175,22 +178,6 @@ class TradeListService {
       for (final row in rows)
         row['id'] as String: row['display_name'] as String,
     };
-  }
-
-  Future<Map<String, String>> _signPaths(Set<String> paths) async {
-    if (paths.isEmpty) return {};
-
-    final storage = _client.storage.from(_imageBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo. The row shows a placeholder.
-      }
-    }));
-    return urls;
   }
 }
 

@@ -1,24 +1,23 @@
+// lib/services/offers_service.dart
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/item_condition.dart';
 import '../models/offer_summary.dart';
+import 'app_events.dart';
 import 'offer_service.dart' show OfferException;
+import 'photo_urls.dart';
 
 /// Reads and updates the signed-in user's offers (sent and received).
 ///
 /// Offer rows come from the offers table. Items come from get_offer_items(),
-/// which reads the snapshots taken when each offer was made. Snapshots never
-/// change, so an offer keeps showing what was offered, even after the items
-/// are edited, re-photographed, traded or deleted. Live item rows are read
-/// only to decide whether a pending offer can be accepted right now.
+/// which reads the snapshots taken when each offer was made, so an offer keeps
+/// showing what was offered. Live item rows are read only to decide whether a
+/// pending offer can be accepted right now.
 class OffersService {
   OffersService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
 
   final SupabaseClient _client;
-
-  static const String _imageBucket = 'item-images';
-  static const int _signedUrlSeconds = 60 * 60;
 
   /// Same limit as get_offer_items() in the database.
   static const int _idsPerCall = 200;
@@ -32,12 +31,12 @@ class OffersService {
     return user.id;
   }
 
-  /// Every offer I sent or received, newest first.
-  Future<List<OfferSummary>> fetchOffers() async {
-    final rows = _maps(await _client
-        .from('offers')
-        .select(_offerColumns)
-        .order('created_at', ascending: false));
+  /// Offers I sent or received, newest first. Pass [statuses] to read only some
+  /// of them, for example ['pending'].
+  Future<List<OfferSummary>> fetchOffers({List<String>? statuses}) async {
+    var query = _client.from('offers').select(_offerColumns);
+    if (statuses != null) query = query.inFilter('status', statuses);
+    final rows = _maps(await query.order('created_at', ascending: false));
     return _summarize(rows);
   }
 
@@ -53,12 +52,10 @@ class OffersService {
   }
 
   /// I made this offer and now take it back.
-  Future<void> cancelOffer(String offerId) =>
-      _closeOffer(offerId, 'cancelled');
+  Future<void> cancelOffer(String offerId) => _closeOffer(offerId, 'cancelled');
 
   /// Someone made this offer to me and I turn it down.
-  Future<void> declineOffer(String offerId) =>
-      _closeOffer(offerId, 'declined');
+  Future<void> declineOffer(String offerId) => _closeOffer(offerId, 'declined');
 
   Future<void> _closeOffer(String offerId, String status) async {
     final rows = await _client
@@ -75,6 +72,7 @@ class OffersService {
     if (rows.isEmpty) {
       throw const OfferException('This offer can no longer be changed.');
     }
+    AppEvents.instance.markChanged();
   }
 
   // ---------------------------------------------------------------------------
@@ -153,8 +151,7 @@ class OffersService {
     return summaries;
   }
 
-  /// The items of each offer, from its snapshots. An offer missing from the
-  /// result has no recorded items (never happens for a real offer).
+  /// The items of each offer, from its snapshots.
   Future<Map<String, _OfferHistory>> _fetchHistory(List<String> offerIds) async {
     final result = <String, _OfferHistory>{};
 
@@ -191,8 +188,7 @@ class OffersService {
     };
   }
 
-  /// Posts that hold at least one item in a trade. A post in this set cannot
-  /// accept an offer until that trade ends.
+  /// Posts that hold at least one item in a trade.
   Future<Set<String>> _fetchPostsWithLockedItems(Set<String> postIds) async {
     if (postIds.isEmpty) return {};
     final rows = await _client
@@ -221,20 +217,8 @@ class OffersService {
     };
   }
 
-  Future<Map<String, String>> _signPaths(Set<String> paths) async {
-    if (paths.isEmpty) return {};
-    final storage = _client.storage.from(_imageBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo. The tile shows a placeholder.
-      }
-    }));
-    return urls;
-  }
+  Future<Map<String, String>> _signPaths(Set<String> paths) =>
+      PhotoUrls.instance.signAll(paths);
 }
 
 /// The two sides of one offer, from its snapshots.

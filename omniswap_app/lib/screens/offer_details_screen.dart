@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/offer_details.dart';
 import '../models/offer_summary.dart';
 import '../models/post_details.dart';
+import '../services/app_events.dart';
 import '../services/offer_details_service.dart';
 import '../services/offer_service.dart' show OfferException;
 import '../services/offers_service.dart';
@@ -12,11 +13,27 @@ import '../widgets/common/common.dart';
 import '../widgets/offer_detail_sections.dart';
 import 'offer_item_detail_screen.dart';
 import 'trade_screen.dart';
+import 'dart:async';
+
+import '../services/offers_store.dart';
+
+/// What happened when a decline or cancel was attempted.
+enum OfferCloseOutcome {
+  /// The user backed out of the dialog. Nothing changed.
+  dismissed,
+
+  /// The offer was cancelled or declined.
+  changed,
+
+  /// The server refused, because the offer had already changed, or the
+  /// request failed. The lists behind must reload to show the current state.
+  failed,
+}
 
 /// Asks for confirmation, then cancels (my offer) or declines (an offer made
-/// to me). Returns true if the offer was changed.
-/// Used by the My Offers list and by this screen.
-Future<bool> closeOfferWithConfirm(
+/// to me). Every outcome except [OfferCloseOutcome.dismissed] is announced
+/// through AppEvents, so every list that shows offers reloads.
+Future<OfferCloseOutcome> closeOfferWithConfirm(
     BuildContext context,
     OfferSummary offer,
     OffersService service,
@@ -33,7 +50,7 @@ Future<bool> closeOfferWithConfirm(
     cancelLabel: cancelling ? 'Keep offer' : 'Back',
     destructive: true,
   );
-  if (!confirmed || !context.mounted) return false;
+  if (!confirmed || !context.mounted) return OfferCloseOutcome.dismissed;
 
   try {
     if (cancelling) {
@@ -41,21 +58,31 @@ Future<bool> closeOfferWithConfirm(
     } else {
       await service.declineOffer(offer.id);
     }
+    AppEvents.instance.markChanged();
     if (context.mounted) {
       showAppMessage(
         context,
         cancelling ? 'Offer cancelled' : 'Offer declined',
       );
     }
-    return true;
+    return OfferCloseOutcome.changed;
   } on OfferException catch (e) {
-    if (context.mounted) showAppMessage(context, e.message);
-    return false;
-  } catch (_) {
+    // The server refused. The list is out of date, so it must reload.
+    AppEvents.instance.markChanged();
     if (context.mounted) {
-      showAppMessage(context, 'Something went wrong. Please try again.');
+      showAppMessage(context, e.message, kind: AppMessageKind.error);
     }
-    return false;
+    return OfferCloseOutcome.failed;
+  } catch (_) {
+    AppEvents.instance.markChanged();
+    if (context.mounted) {
+      showAppMessage(
+        context,
+        'Something went wrong. Please try again.',
+        kind: AppMessageKind.error,
+      );
+    }
+    return OfferCloseOutcome.failed;
   }
 }
 
@@ -64,9 +91,10 @@ Future<bool> closeOfferWithConfirm(
 /// Sent: you see the post you asked for (full item details, owner contact).
 /// Received: you see the items they offer (full details, their contact) and
 /// your post. Pending offers can be accepted or declined here, unless their
-/// items are in a trade. Then Accept stays off until that trade ends.
+/// items are in a trade.
 ///
-/// Pops with true if the offer changed, so My Offers reloads.
+/// Pops with true if the offer changed, or if the server refused the action
+/// because it had already changed, so the list behind reloads.
 class OfferDetailsScreen extends StatefulWidget {
   const OfferDetailsScreen({
     super.key,
@@ -133,20 +161,29 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     await _loadDetails();
   }
 
+  /// Cancel or decline. Any outcome except "dismissed" leaves this screen, so
+  /// the list behind reloads and drops an offer that is no longer pending.
   Future<void> _closeOffer() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final done = await closeOfferWithConfirm(context, widget.offer, _service);
+    final outcome =
+    await closeOfferWithConfirm(context, widget.offer, _service);
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (done) Navigator.pop(context, true);
+
+    if (outcome == OfferCloseOutcome.dismissed) {
+      setState(() => _busy = false);
+      return;
+    }
+    Navigator.pop(context, true);
   }
 
   /// Creates the trade, then opens it. When the trade screen closes, this
-  /// screen closes too, so My Offers reloads.
+  /// screen closes too, so the list behind reloads.
+  ///
+  /// If the server refuses (the offer was cancelled or withdrawn, or its items
+  /// were traded while this screen was open), the reason is shown. The offer
+  /// is removed from the shared list at once, and this screen closes.
   Future<void> _accept() async {
-    // The button is off while the items are in a trade. This check stops a
-    // tap that arrives before the screen has rebuilt.
     if (_busy || !widget.offer.canAccept) return;
 
     final confirmed = await showConfirmDialog(
@@ -159,19 +196,33 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
     );
     if (!confirmed || !mounted) return;
 
+    final offerId = widget.offer.id;
     setState(() => _busy = true);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
 
     try {
-      final tradeId = await _trades.acceptOffer(widget.offer.id);
-      if (!mounted) return;
+      final tradeId = await _trades.acceptOffer(offerId);
+      OffersStore.instance.forget(offerId);
+      AppEvents.instance.markChanged();
       await navigator.push(
         MaterialPageRoute(builder: (_) => TradeScreen(tradeId: tradeId)),
       );
       navigator.pop(true);
     } on TradeActionException catch (e) {
+      // The offer changed while this screen was open. Drop it from the lists
+      // at once, reload them, then tell the user why and close.
+      OffersStore.instance.forget(offerId);
+      unawaited(OffersStore.instance.refresh());
+      AppEvents.instance.markChanged();
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      navigator.pop(true);
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not accept this offer. Please try again.')),
+      );
+      unawaited(OffersStore.instance.refresh());
+      if (mounted) setState(() => _busy = false);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

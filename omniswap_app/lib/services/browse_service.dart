@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/post_listing.dart';
+import 'photo_urls.dart';
 
 /// One page of browse results, plus what the screen needs to load the next one.
 class BrowsePage {
@@ -143,20 +144,6 @@ class BrowseService {
 
   /// Creates a signed URL for each private photo path. Paths that fail are
   /// left out, and the card shows a placeholder.
-  Future<Map<String, String>> _signPaths(Set<String> paths) async {
-    if (paths.isEmpty) return {};
-
-    final storage = _client.storage.from(_imageBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo.
-      }
-    }));
-
-    return urls;
-  }
+  Future<Map<String, String>> _signPaths(Set<String> paths) =>
+      PhotoUrls.instance.signAll(paths);
 }

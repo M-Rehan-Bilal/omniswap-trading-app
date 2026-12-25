@@ -110,11 +110,7 @@ class _TradeChainScreenState extends State<TradeChainScreen> {
       messenger.showSnackBar(const SnackBar(
         content: Text('Trade proposed. Everyone in the chain must accept it.'),
       ));
-      navigator.pushNamedAndRemoveUntil<Object?>(
-        '/trades',
-            (route) => route.isFirst,
-        arguments: OmniNav.tabArgument,
-      );
+      OmniNav.showTab(navigator, OmniTab.trades);
     } on CycleException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {

@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/post_listing.dart';
+import 'photo_urls.dart';
 
 /// Mirrors the database's model_key expression:
 /// regexp_replace(lower(model_name), '[^a-z0-9]', '', 'g')
@@ -129,22 +130,8 @@ class TradeService {
 
   /// Signs each private photo path. Paths that fail are left out, and the
   /// card keeps its placeholder.
-  Future<Map<String, String>> signPaths(Set<String> paths) async {
-    if (paths.isEmpty) return {};
-
-    final storage = _client.storage.from(_imageBucket);
-    final urls = <String, String>{};
-
-    await Future.wait(paths.map((path) async {
-      try {
-        urls[path] = await storage.createSignedUrl(path, _signedUrlSeconds);
-      } catch (_) {
-        // Skip this photo.
-      }
-    }));
-
-    return urls;
-  }
+  Future<Map<String, String>> signPaths(Set<String> paths) =>
+      PhotoUrls.instance.signAll(paths);
 }
 
 int _int(Object? value) => (value as num?)?.toInt() ?? 0;

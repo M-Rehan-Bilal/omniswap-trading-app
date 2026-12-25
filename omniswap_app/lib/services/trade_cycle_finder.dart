@@ -289,3 +289,15 @@ List<TradeMatch> mergeTradeMatches(Iterable<TradeMatch> input) {
 }
 
 int _rank(TradeMatch match) => match.cycleLength ?? 0;
+
+/// Matches for every starting leg. Runs on a background isolate (see Home),
+/// so it must stay a plain top-level function.
+Map<String, List<TradeMatch>> matchAllLegs(
+    List<PostListing> posts,
+    String userId,
+    List<PostListing> legs,
+    ) {
+  // One finder for all legs, so its leg memo is shared.
+  final finder = TradeCycleFinder(posts: posts, userId: userId);
+  return {for (final leg in legs) leg.postId: finder.matchesFor(leg)};
+}
