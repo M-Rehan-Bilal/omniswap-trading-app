@@ -18,6 +18,9 @@ const double _bottomClearance = 110;
 /// How close to the end of the grid (in pixels) the next page starts loading.
 const double _loadAheadPx = 480;
 
+/// Height of the search and sort row. Must match [_buildControls].
+const double _controlsHeight = 124;
+
 class BrowseScreen extends StatefulWidget {
   const BrowseScreen({super.key});
 
@@ -231,17 +234,10 @@ class _BrowseScreenState extends State<BrowseScreen> {
   Widget build(BuildContext context) {
     return OmniScaffold(
       appBar: const OmniAppBar(title: Text('Browse'), isRoot: true),
-      body: Column(
-        children: [
-          _buildControls(),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _reload,
-              edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
-              child: _buildContent(),
-            ),
-          ),
-        ],
+      body: RefreshIndicator(
+        onRefresh: _reload,
+        edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
+        child: _buildScroll(),
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.pushNamed(context, '/add-item'),
@@ -255,37 +251,145 @@ class _BrowseScreenState extends State<BrowseScreen> {
     );
   }
 
-  /// Search, then the result count and the sort pill.
-  Widget _buildControls() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.sm,
+  /// One scroll view for everything. The search and sort row is a floating
+  /// app bar: it slides away when the user scrolls down, and snaps back as
+  /// soon as they scroll up.
+  Widget _buildScroll() {
+    final colors = context.colors;
+
+    return CustomScrollView(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        SliverAppBar(
+          // No toolbar. The bar is only the search and sort row.
+          toolbarHeight: 0,
+          automaticallyImplyLeading: false,
+          primary: false,
+          floating: true,
+          snap: true,
+          elevation: 0,
+          // A soft shadow appears only when cards pass underneath.
+          scrolledUnderElevation: 3,
+          backgroundColor: colors.surfaceContainerLow,
+          surfaceTintColor: Colors.transparent,
+          shadowColor: colors.shadow.withValues(alpha: 0.2),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(_controlsHeight),
+            child: _buildControls(),
           ),
-          child: _buildSearchField(),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            0,
-            AppSpacing.lg,
-            AppSpacing.xs,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(_resultsLabel, style: context.texts.bodySmall),
-              ),
-              _buildSortButton(),
-            ],
-          ),
-        ),
+        ..._contentSlivers(),
       ],
+    );
+  }
+
+  /// The slivers below the controls: a message, or the grid and its footer.
+  List<Widget> _contentSlivers() {
+    if (_loading && _posts.isEmpty) {
+      return [_fillMessage(const CircularProgressIndicator())];
+    }
+
+    final error = _error;
+    if (error != null && _posts.isEmpty) {
+      return [_fillMessage(ErrorState(message: error, onRetry: _reload))];
+    }
+
+    if (_posts.isEmpty) {
+      return [_fillMessage(_emptyContent())];
+    }
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          0,
+        ),
+        sliver: SliverGrid.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: AppSpacing.md,
+            crossAxisSpacing: AppSpacing.md,
+            childAspectRatio: AppSizes.gridAspectRatio,
+          ),
+          itemCount: _posts.length,
+          itemBuilder: (_, i) {
+            final post = _posts[i];
+            return ListingCard(
+              post: post,
+              imageUrl: _urlFor(post),
+              onTap: () => _openPost(post),
+            );
+          },
+        ),
+      ),
+      SliverToBoxAdapter(child: _buildFooter()),
+      const SliverToBoxAdapter(child: SizedBox(height: _bottomClearance)),
+    ];
+  }
+
+  /// A centred message that fills the space under the controls, and still
+  /// supports pull-to-refresh.
+  Widget _fillMessage(Widget child) {
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(child: child),
+    );
+  }
+
+  Widget _emptyContent() {
+    final searching = _searching;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        EmptyState(
+          icon: searching
+              ? Icons.search_off_rounded
+              : Icons.inventory_2_outlined,
+          message: searching
+              ? 'No items match your search.'
+              : 'No items posted yet.',
+        ),
+        if (searching)
+          TextButton(
+            onPressed: _clearSearch,
+            child: const Text('Clear search'),
+          ),
+      ],
+    );
+  }
+
+  /// Search, then the result count and the sort pill. The height is
+  /// [_controlsHeight].
+  Widget _buildControls() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: 56, child: _buildSearchField()),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            height: 40,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(_resultsLabel, style: context.texts.bodySmall),
+                ),
+                _buildSortButton(),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -380,78 +484,6 @@ class _BrowseScreenState extends State<BrowseScreen> {
     );
   }
 
-  Widget _buildContent() {
-    if (_loading && _posts.isEmpty) {
-      return _scrollableMessage(const CircularProgressIndicator());
-    }
-
-    final error = _error;
-    if (error != null && _posts.isEmpty) {
-      return _scrollableMessage(
-        ErrorState(message: error, onRetry: _reload),
-      );
-    }
-
-    if (_posts.isEmpty) {
-      final searching = _searching;
-      return _scrollableMessage(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            EmptyState(
-              icon: searching
-                  ? Icons.search_off_rounded
-                  : Icons.inventory_2_outlined,
-              message: searching
-                  ? 'No items match your search.'
-                  : 'No items posted yet.',
-            ),
-            if (searching)
-              TextButton(
-                onPressed: _clearSearch,
-                child: const Text('Clear search'),
-              ),
-          ],
-        ),
-      );
-    }
-
-    return CustomScrollView(
-      controller: _scroll,
-      physics: const AlwaysScrollableScrollPhysics(),
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.sm,
-            AppSpacing.lg,
-            0,
-          ),
-          sliver: SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: AppSpacing.md,
-              crossAxisSpacing: AppSpacing.md,
-              childAspectRatio: AppSizes.gridAspectRatio,
-            ),
-            itemCount: _posts.length,
-            itemBuilder: (_, i) {
-              final post = _posts[i];
-              return ListingCard(
-                post: post,
-                imageUrl: _urlFor(post),
-                onTap: () => _openPost(post),
-              );
-            },
-          ),
-        ),
-        SliverToBoxAdapter(child: _buildFooter()),
-        const SliverToBoxAdapter(child: SizedBox(height: _bottomClearance)),
-      ],
-    );
-  }
-
   /// The end of the list: a spinner while a page loads, a retry when a page
   /// fails, or a closing line when every item has been shown.
   Widget _buildFooter() {
@@ -492,18 +524,5 @@ class _BrowseScreenState extends State<BrowseScreen> {
     }
 
     return const SizedBox(height: AppSpacing.lg);
-  }
-
-  /// A centered message that still supports pull-to-refresh.
-  Widget _scrollableMessage(Widget child) {
-    return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: Center(child: child),
-        ),
-      ],
-    );
   }
 }
