@@ -287,7 +287,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                 summary: offer.offered,
                 subtitle: offer.isSent ? 'Your offer' : 'Offered by $name',
               ),
-              topEmptyText: 'These items are no longer available.',
+              topEmptyText: 'No items recorded for this side.',
               bottomHeading: offer.isSent ? 'You get' : 'You give',
               bottomIcon: offer.isSent
                   ? Icons.south_west_rounded
@@ -297,7 +297,7 @@ class _OfferDetailsScreenState extends State<OfferDetailsScreen> {
                 summary: offer.postItems,
                 subtitle: offer.isSent ? "From $name's post" : 'From your post',
               ),
-              bottomEmptyText: 'This post is no longer available.',
+              bottomEmptyText: 'No items recorded for this side.',
               loading: _loading,
               failed: _failed,
               onRetry: _retry,

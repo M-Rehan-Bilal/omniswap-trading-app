@@ -310,7 +310,9 @@ class _PostItemScreenState extends State<PostItemScreen> {
       canPop: !_submitting,
       child: OmniScaffold(
         appBar: const OmniAppBar(title: Text('Post an Item')),
-        body: SafeArea(child: _buildBody()),
+        // The submit bar is a bottomNavigationBar, so the body already stops
+        // above it. Only the top safe area is needed here.
+        body: SafeArea(bottom: false, child: _buildBody()),
         bottomNavigationBar:
         _loading || _loadError != null ? null : _buildSubmitBar(),
       ),
@@ -327,15 +329,18 @@ class _PostItemScreenState extends State<PostItemScreen> {
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.xxl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildItemsSection(),
           const SizedBox(height: AppSpacing.xl),
           _buildWantsSection(),
-          const SizedBox(height: AppSpacing.lg),
-          _buildOutsideToggle(),
         ],
       ),
     );
@@ -389,6 +394,8 @@ class _PostItemScreenState extends State<PostItemScreen> {
     );
   }
 
+  /// Wanted entries, with the outside-offers toggle near the top so it is
+  /// visible without scrolling.
   Widget _buildWantsSection() {
     final full = _wants.length >= kMaxWantsPerPost;
     final enabled = !_submitting && !full;
@@ -413,6 +420,8 @@ class _PostItemScreenState extends State<PostItemScreen> {
           style: context.texts.bodySmall,
         ),
         const SizedBox(height: AppSpacing.md),
+        _buildOutsideToggle(),
+        const SizedBox(height: AppSpacing.lg),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<_WantMode>(
@@ -448,6 +457,71 @@ class _PostItemScreenState extends State<PostItemScreen> {
         const SizedBox(height: AppSpacing.lg),
         _buildSavedWants(),
       ],
+    );
+  }
+
+  /// A compact, tappable card with a switch. The whole row toggles the value,
+  /// and the switch uses the brand yellow when it is on.
+  Widget _buildOutsideToggle() {
+    final colors = context.colors;
+    final texts = context.texts;
+    final on = _acceptsOutside;
+
+    return AppCard(
+      highlighted: on,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      onTap: _submitting
+          ? null
+          : () => setState(() => _acceptsOutside = !_acceptsOutside),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Icon(Icons.swap_horiz_rounded, size: 20, color: colors.primary),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Also accept outside wants', style: texts.titleSmall),
+                const SizedBox(height: 2),
+                Text(
+                  on
+                      ? 'Offers for items you did not list are allowed.'
+                      : 'Only offers for the wants below are accepted.',
+                  style: texts.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Switch(
+            value: on,
+            onChanged: _submitting
+                ? null
+                : (value) => setState(() => _acceptsOutside = value),
+            thumbColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                  ? colors.onSecondary
+                  : colors.surface,
+            ),
+            trackColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                  ? colors.secondary
+                  : colors.surfaceContainerHighest,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -552,10 +626,12 @@ class _PostItemScreenState extends State<PostItemScreen> {
   /// The saved entries. Single items show one name, bundles show all names.
   Widget _buildSavedWants() {
     if (_wants.isEmpty) {
-      return const InfoBanner(
+      return InfoBanner(
         icon: Icons.info_outline_rounded,
-        message: 'Nothing listed yet. Add what you would like in return, '
-            'or turn on outside wants below.',
+        message: _acceptsOutside
+            ? 'Nothing listed yet. Traders can still offer any item.'
+            : 'Nothing listed yet. Add what you would like in return, or turn on '
+            'outside offers above.',
       );
     }
 
@@ -575,41 +651,8 @@ class _PostItemScreenState extends State<PostItemScreen> {
     );
   }
 
-  Widget _buildOutsideToggle() {
-    final needsWantOrToggle = _wants.isEmpty && !_acceptsOutside;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AppCard(
-          padding: EdgeInsets.zero,
-          child: SwitchListTile(
-            value: _acceptsOutside,
-            onChanged: _submitting
-                ? null
-                : (value) => setState(() => _acceptsOutside = value),
-            title: Text(
-              'Also accept outside wants',
-              style: context.texts.titleSmall,
-            ),
-            subtitle: Text(
-              'Allow offers for items not listed above',
-              style: context.texts.bodySmall,
-            ),
-          ),
-        ),
-        if (needsWantOrToggle)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm, left: AppSpacing.xs),
-            child: Text(
-              'Add a wanted item, or turn this on, so people can make offers.',
-              style: context.texts.bodySmall,
-            ),
-          ),
-      ],
-    );
-  }
-
+  /// The bottom action. A hairline border separates it from the form. A soft
+  /// shadow is not used, because it hazes the content above.
   Widget _buildSubmitBar() {
     final colors = context.colors;
     final count = _selectedIds.length;
@@ -620,7 +663,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surface,
-        boxShadow: AppShadows.bar,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       child: SafeArea(
         top: false,

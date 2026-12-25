@@ -43,15 +43,6 @@ class AccountService {
 
   final SupabaseClient _client;
 
-  static const String _photoBucket = 'item-images';
-  static const String _avatarBucket = 'avatars';
-
-  String get _userId {
-    final user = _client.auth.currentUser;
-    if (user == null) throw const AccountException('You are not signed in.');
-    return user.id;
-  }
-
   /// Ends the session on this device only.
   Future<void> logOut() => _client.auth.signOut(scope: SignOutScope.local);
 
@@ -66,10 +57,12 @@ class AccountService {
     }
   }
 
-  /// Deletes the account. The database step is atomic. Afterwards the photo
-  /// files are removed (best effort) and the session ends.
+  /// Deletes the account in the database. The database returns the photo
+  /// files that nothing refers to any more. The app removes those files and
+  /// the avatar, then ends the session. The session is still valid for these
+  /// storage calls, and the storage policies check the same user.
   Future<void> deleteAccount() async {
-    final userId = _userId;
+    final userId = _client.auth.currentUser?.id;
 
     final List<String> photoPaths;
     try {
@@ -79,15 +72,18 @@ class AccountService {
       throw AccountException(_messageFor(e));
     }
 
-    // A file that fails to delete stays in storage and harms nothing.
     if (photoPaths.isNotEmpty) {
       try {
-        await _client.storage.from(_photoBucket).remove(photoPaths);
+        await _client.storage.from('item-images').remove(photoPaths);
+      } catch (_) {
+        // A file that stays only costs a little storage.
+      }
+    }
+    if (userId != null) {
+      try {
+        await _client.storage.from('avatars').remove(['$userId/avatar.jpg']);
       } catch (_) {}
     }
-    try {
-      await _client.storage.from(_avatarBucket).remove(['$userId/avatar.jpg']);
-    } catch (_) {}
 
     try {
       await _client.auth.signOut(scope: SignOutScope.local);

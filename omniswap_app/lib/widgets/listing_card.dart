@@ -46,7 +46,7 @@ class ListingFrame extends StatelessWidget {
   final String title;
   final String subtitle;
 
-  /// Optional second line under the subtitle, such as "Also open to other
+  /// Optional second line under the subtitle, such as "Open to other
   /// offers".
   final String? note;
 
@@ -108,17 +108,34 @@ class ListingFrame extends StatelessWidget {
                       Positioned.fill(
                         child: _PhotoArea(url: imageUrl, icon: icon),
                       ),
-                      if (left != null)
+                      // Badges share one row and are never positioned on top
+                      // of each other. Each one is limited to its own share
+                      // of the width, so a narrow card cannot overlap them.
+                      if (left != null || right != null)
                         Positioned(
                           top: AppSpacing.sm,
                           left: AppSpacing.sm,
-                          child: left,
-                        ),
-                      if (right != null)
-                        Positioned(
-                          top: AppSpacing.sm,
                           right: AppSpacing.sm,
-                          child: right,
+                          child: Row(
+                            children: [
+                              if (left != null)
+                                Flexible(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: left,
+                                  ),
+                                ),
+                              if (left != null && right != null)
+                                const SizedBox(width: AppSpacing.xs),
+                              if (right != null)
+                                Flexible(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: right,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                     ],
                   ),
@@ -232,8 +249,11 @@ class ListingCard extends StatelessWidget {
   }
 }
 
-/// A listing card for one inventory item, used on My Inventory. It shows the
-/// item's state and condition. Items that can be posted get a "Post item"
+/// A listing card for one inventory item, used on My Inventory.
+///
+/// The photo carries at most one badge, and only when the item is in a post
+/// or in a trade. The condition is shown under the title, so the two never
+/// compete for the same corner. Items that can be posted get a "Post item"
 /// button.
 class ItemListingCard extends StatelessWidget {
   const ItemListingCard({
@@ -247,27 +267,34 @@ class ItemListingCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onPost;
 
+  /// The single state badge for the photo, or null for an unposted item.
+  Widget? _stateBadge() {
+    if (item.inTrade) {
+      return const StatusChip(
+        label: 'In trade',
+        tone: ChipTone.accent,
+        icon: Icons.swap_horiz_rounded,
+      );
+    }
+    if (item.isPosted) {
+      return const StatusChip(
+        label: 'Posted',
+        tone: ChipTone.primary,
+        icon: Icons.storefront_outlined,
+      );
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final String? tag = item.inTrade
-        ? 'In trade'
-        : item.isPosted
-        ? 'Posted'
-        : null;
-
     return ListingFrame(
       title: item.title,
-      subtitle: item.stateLabel,
+      subtitle: item.condition.label,
       imageUrl: item.coverUrl,
       icon: iconForModel(item.title),
       onTap: onTap,
-      topLeft: StatusChip(label: item.condition.label),
-      topRight: tag == null
-          ? null
-          : StatusChip(
-        label: tag,
-        tone: item.inTrade ? ChipTone.accent : ChipTone.primary,
-      ),
+      topLeft: _stateBadge(),
       footer: item.canPost
           ? SizedBox(
         width: double.infinity,

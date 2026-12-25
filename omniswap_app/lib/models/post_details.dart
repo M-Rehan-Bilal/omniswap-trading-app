@@ -10,6 +10,7 @@ class PostDetailItem {
     required this.manufactureYear,
     required this.photoUrls,
     this.status = 'available',
+    this.isLegacy = false,
   });
 
   final String id;
@@ -30,6 +31,10 @@ class PostDetailItem {
   final String status;
 
   bool get inTrade => status != 'available';
+
+  /// True when the original details were never recorded for this item. The
+  /// details shown are the latest ones we have.
+  final bool isLegacy;
 }
 
 /// The public details of the post owner, plus the phone number used to

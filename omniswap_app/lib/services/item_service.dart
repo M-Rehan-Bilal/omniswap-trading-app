@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,6 +9,7 @@ import '../models/item_condition.dart';
 
 // Re-exported so screens that import this file can still use ItemCondition.
 export '../models/item_condition.dart';
+import 'package:flutter/foundation.dart';
 
 /// An error the user can read. The message is shown as-is.
 class ItemException implements Exception {
@@ -27,6 +29,8 @@ class ItemService {
   static const String photoBucket = 'item-images';
   static const int signedUrlSeconds = 60 * 60;
 
+  static final Random _random = Random.secure();
+
   final SupabaseClient _client;
 
   String _requireUserId() {
@@ -37,9 +41,32 @@ class ItemService {
     return userId;
   }
 
+  /// A new storage name in the user's own folder, such as
+  /// "<user id>/3f9ac1...e0.jpg". The name is random, so it has never been
+  /// used, and an existing file is never overwritten.
+  String _newPhotoPath(String userId) {
+    final hex = List<String>.generate(
+      16,
+          (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    return '$userId/$hex.jpg';
+  }
+
+  /// Asks Storage to remove these files. The database refuses any file that a
+  /// photo row or a history snapshot still uses, so only unused files are
+  /// deleted. Removing a path that is still in use is always safe. A failure
+  /// is ignored, because a file that stays only costs a little storage.
+  Future<void> _removeFiles(List<String> paths) async {
+    if (paths.isEmpty) return;
+    try {
+      await _client.storage.from(photoBucket).remove(paths);
+    } catch (_) {}
+  }
+
   /// Adds an item to the signed-in user's inventory. It is not posted yet.
-  /// Photos are uploaded first, then the item row, then the image rows.
-  /// Returns the new item id.
+  /// Photos are uploaded first, then the item row, then the photo rows.
+  /// If a later step fails, the new item is removed and its uploaded files
+  /// are removed. Returns the new item id.
   Future<String> addItemToInventory({
     required String title,
     required String description,
@@ -53,17 +80,16 @@ class ItemService {
     }
 
     final storage = _client.storage.from(photoBucket);
-    final batch = DateTime.now().microsecondsSinceEpoch.toString();
     final uploadedPaths = <String>[];
     String? itemId;
 
     try {
-      // 1. Upload photos. The first folder must be the user's id (see storage policies).
-      for (var i = 0; i < photos.length; i++) {
-        final path = '$userId/$batch/${i + 1}.jpg';
+      // 1. Upload photos under new, unique names.
+      for (final bytes in photos) {
+        final path = _newPhotoPath(userId);
         await storage.uploadBinary(
           path,
-          photos[i],
+          bytes,
           fileOptions: const FileOptions(
             contentType: 'image/jpeg',
             upsert: false,
@@ -100,20 +126,29 @@ class ItemService {
 
       return createdId;
     } catch (_) {
-      // Undo partial work so no orphan item or photos are left behind.
+      // Remove the item first. Its photo rows go with it, so the files are
+      // no longer referred to and can be removed.
       if (itemId != null) {
-        try {
-          await _client.from('items').delete().eq('id', itemId);
-        } catch (_) {}
+        await _undoNewItem(itemId);
       }
-      await _discardUploads(storage, uploadedPaths);
+      await _removeFiles(uploadedPaths);
       rethrow;
+    }
+  }
+
+  /// Removes an item that was created in this call and never finished.
+  /// A new item has no history, so delete_item removes it completely.
+  Future<void> _undoNewItem(String itemId) async {
+    try {
+      await _client.rpc('delete_item', params: {'p_item_id': itemId});
+    } catch (_) {
+      // Nothing else depends on this. The item stays only if this fails.
     }
   }
 
   /// The signed-in user's items that are available or in a trade, newest
   /// first. Traded items are hidden, because they now belong to someone else.
-  /// Each item says whether a pending offer or a proposed trade holds it.
+  /// Hidden (replaced or removed) photos are never shown.
   Future<List<InventoryItem>> fetchMyInventory() async {
     final userId = _requireUserId();
 
@@ -121,14 +156,16 @@ class ItemService {
         .from('items')
         .select(
       'id, title, description, item_condition, manufacture_year, post_id, '
-          'status, item_images(storage_key, position)',
+          'status, item_images(storage_key, position, removed_at)',
     )
         .eq('owner_id', userId)
         .inFilter('status', ['available', 'in_trade'])
         .isFilter('deleted_at', null)
         .order('created_at', ascending: false);
 
-    final rows = _rowsOf(response);
+    final rows = [
+      for (final row in _rowsOf(response)) _withVisiblePhotos(row),
+    ];
     final itemIds = [for (final row in rows) row['id'] as String];
 
     final tradeByItem = await _tradeIdsByItem(itemIds);
@@ -149,8 +186,18 @@ class ItemService {
     ];
   }
 
+  /// Keeps only the photos that are not hidden. RLS already hides them, so
+  /// this is a second guard.
+  Map<String, dynamic> _withVisiblePhotos(Map<String, dynamic> row) {
+    final images = [
+      for (final image in (row['item_images'] as List<dynamic>? ?? const []))
+        image as Map<String, dynamic>,
+    ].where((image) => image['removed_at'] == null).toList();
+
+    return {...row, 'item_images': images};
+  }
+
   /// The open trade (status pending) that holds each item, by item id.
-  /// Items not in a trade are left out.
   Future<Map<String, String>> _tradeIdsByItem(List<String> itemIds) async {
     if (itemIds.isEmpty) return {};
 
@@ -193,51 +240,18 @@ class ItemService {
     return held;
   }
 
-  /// Saves edits to the title, description, condition and year.
-  /// The title is also written to model_name, since they are the same value.
-  /// Throws ItemException with a readable reason when the database refuses.
-  Future<void> updateItem({
+  /// Saves every change made on the Edit Item screen in one database call.
+  ///
+  /// New photos are uploaded first. Then save_item_edit() saves the details,
+  /// hides removed photos, renumbers the kept ones and adds the new ones, all
+  /// in one transaction. If anything fails, nothing changes and the new
+  /// uploads are removed again.
+  Future<void> saveItemEdit({
     required String itemId,
     required String title,
     required String description,
     required ItemCondition condition,
-    int? manufactureYear,
-  }) async {
-    try {
-      final rows = await _client
-          .from('items')
-          .update({
-        'title': title,
-        'model_name': title,
-        'description': description,
-        'item_condition': condition.dbValue,
-        'manufacture_year': manufactureYear,
-      })
-          .eq('id', itemId)
-          .eq('status', 'available')
-          .isFilter('post_id', null)
-          .isFilter('deleted_at', null)
-          .select('id');
-
-      // RLS matches zero rows while the item is posted, in a trade, or held
-      // by a pending offer or a proposed trade.
-      if (rows.isEmpty) {
-        throw const ItemException(
-          'This item cannot be edited right now. It may be in a post, a '
-              'trade, or a pending offer.',
-        );
-      }
-    } on PostgrestException catch (e) {
-      throw ItemException(_messageFor(e));
-    }
-  }
-
-  /// Changes an item's photos.
-  /// [keptPaths] are existing photos, in the order they should appear.
-  /// [newPhotos] are added after them. [removedPaths] are deleted from the
-  /// database and from storage.
-  Future<void> updateItemPhotos({
-    required String itemId,
+    required int? manufactureYear,
     required List<String> keptPaths,
     required List<String> removedPaths,
     required List<Uint8List> newPhotos,
@@ -245,20 +259,19 @@ class ItemService {
     final userId = _requireUserId();
     final total = keptPaths.length + newPhotos.length;
     if (total < 1 || total > maxPhotos) {
-      throw ArgumentError('An item needs between 1 and $maxPhotos photos.');
+      throw ItemException('An item needs between 1 and $maxPhotos photos.');
     }
 
     final storage = _client.storage.from(photoBucket);
-    final batch = DateTime.now().microsecondsSinceEpoch.toString();
     final uploadedPaths = <String>[];
+    var saved = false;
 
     try {
-      // 1. Upload the new photos first. If this fails, the database is unchanged.
-      for (var i = 0; i < newPhotos.length; i++) {
-        final path = '$userId/$batch/${i + 1}.jpg';
+      for (final bytes in newPhotos) {
+        final path = _newPhotoPath(userId);
         await storage.uploadBinary(
           path,
-          newPhotos[i],
+          bytes,
           fileOptions: const FileOptions(
             contentType: 'image/jpeg',
             upsert: false,
@@ -267,67 +280,49 @@ class ItemService {
         uploadedPaths.add(path);
       }
 
-      // 2. Delete the rows for removed photos.
-      for (final path in removedPaths) {
-        await _client
-            .from('item_images')
-            .delete()
-            .eq('item_id', itemId)
-            .eq('storage_key', path);
-      }
-
-      // 3. Renumber the kept photos 1..n. Each kept photo's old position is at
-      //    least its new position, and they are processed in order, so no
-      //    position collides with one that has not moved yet.
-      for (var i = 0; i < keptPaths.length; i++) {
-        await _client
-            .from('item_images')
-            .update({'position': i + 1})
-            .eq('item_id', itemId)
-            .eq('storage_key', keptPaths[i]);
-      }
-
-      // 4. Add the new photos after the kept ones.
-      if (uploadedPaths.isNotEmpty) {
-        await _client.from('item_images').insert([
-          for (var i = 0; i < uploadedPaths.length; i++)
-            {
-              'item_id': itemId,
-              'position': keptPaths.length + i + 1,
-              'storage_key': uploadedPaths[i],
-            },
-        ]);
-      }
+      await _client.rpc('save_item_edit', params: {
+        'p_item_id': itemId,
+        'p_title': title,
+        'p_description': description,
+        'p_condition': condition.dbValue,
+        'p_year': manufactureYear,
+        'p_kept_keys': keptPaths,
+        'p_removed_keys': removedPaths,
+        'p_new_keys': uploadedPaths,
+      });
+      saved = true;
     } on PostgrestException catch (e) {
-      await _discardUploads(storage, uploadedPaths);
+      debugPrint('save_item_edit failed: code=${e.code}, '
+          'message=${e.message}, details=${e.details}, hint=${e.hint}');
       throw ItemException(_messageFor(e));
-    } catch (_) {
-      await _discardUploads(storage, uploadedPaths);
-      rethrow;
-    }
-
-    // 5. Delete removed files from storage once the database has changed.
-    //    If this fails, the files are only orphaned, not lost.
-    if (removedPaths.isNotEmpty) {
-      try {
-        await storage.remove(removedPaths);
-      } catch (_) {}
+    } on StorageException catch (e) {
+      debugPrint('Item photo upload failed: ${e.message}');
+      throw const ItemException(
+        'Could not upload the photos. Check your connection and try again.',
+      );
+    } finally {
+      if (saved) {
+        // Hidden photos are removed from storage. The database refuses any
+        // file that a trade or offer still refers to, so that is safe.
+        await _removeFiles(removedPaths);
+      } else {
+        // Nothing was saved, so the new uploads are unused and can go.
+        await _removeFiles(uploadedPaths);
+      }
     }
   }
 
-  /// Deletes an item through delete_item(). The database unposts it, cancels
-  /// what depends on it, and either deletes it or keeps it as history. Only
-  /// the photo files the database returns are removed here.
-  Future<void> deleteItem({required String itemId}) async {
+  /// Deletes an item through delete_item(). An item with history is only
+  /// hidden from inventory, and its photos stay. An item with no history is
+  /// removed. Its files are then removed, unless the database still needs them.
+  Future<void> deleteItem({
+    required String itemId,
+    required List<String> photoPaths,
+  }) async {
     _requireUserId();
 
-    final List<String> paths;
     try {
-      final data = await _client.rpc(
-        'delete_item',
-        params: {'p_item_id': itemId},
-      );
-      paths = [for (final p in (data as List? ?? const [])) p as String];
+      await _client.rpc('delete_item', params: {'p_item_id': itemId});
     } on PostgrestException catch (e) {
       final message = e.code == 'P0001' && e.message.isNotEmpty
           ? e.message
@@ -335,13 +330,7 @@ class ItemService {
       throw ItemException(message);
     }
 
-    if (paths.isNotEmpty) {
-      try {
-        await _client.storage.from(photoBucket).remove(paths);
-      } catch (_) {
-        // The item is already gone. A leftover file is harmless.
-      }
-    }
+    await _removeFiles(photoPaths);
   }
 
   /// Creates a signed URL for each private photo path.
@@ -361,13 +350,6 @@ class ItemService {
     }));
 
     return urls;
-  }
-
-  Future<void> _discardUploads(StorageFileApi storage, List<String> paths) async {
-    if (paths.isEmpty) return;
-    try {
-      await storage.remove(paths);
-    } catch (_) {}
   }
 
   /// Errors raised by our SQL functions (code P0001) carry readable messages.

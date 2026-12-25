@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/theme.dart';
 
-/// A photo in an editable grid, with a remove button on its top-right corner.
+/// A photo in an editable grid, with a remove button in its top-right corner.
 /// The button is hidden when [onRemove] is null, such as while saving.
 class RemovablePhotoTile extends StatelessWidget {
   const RemovablePhotoTile({
@@ -16,6 +16,12 @@ class RemovablePhotoTile extends StatelessWidget {
   final VoidCallback? onRemove;
   final double size;
 
+  /// Size of the tappable area. Material recommends at least 48.
+  static const double _touchSize = 48;
+
+  /// Size of the visible round badge.
+  static const double _badgeSize = 30;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -25,7 +31,6 @@ class RemovablePhotoTile extends StatelessWidget {
       width: size,
       height: size,
       child: Stack(
-        clipBehavior: Clip.none,
         children: [
           Positioned.fill(
             child: ClipRRect(
@@ -35,25 +40,35 @@ class RemovablePhotoTile extends StatelessWidget {
           ),
           if (remove != null)
             Positioned(
-              top: -8,
-              right: -8,
+              top: 0,
+              right: 0,
               child: Tooltip(
                 message: 'Remove photo',
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap: remove,
                     customBorder: const CircleBorder(),
-                    child: Padding(
-                      // A 30px touch target around the 22px visible badge.
-                      padding: const EdgeInsets.all(4),
-                      child: CircleAvatar(
-                        radius: 11,
-                        backgroundColor: colors.onSurface,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 14,
-                          color: colors.surface,
+                    onTap: remove,
+                    child: SizedBox(
+                      width: _touchSize,
+                      height: _touchSize,
+                      child: Center(
+                        child: Container(
+                          width: _badgeSize,
+                          height: _badgeSize,
+                          decoration: BoxDecoration(
+                            color: colors.onSurface,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: colors.surface,
+                              width: 2,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: colors.surface,
+                          ),
                         ),
                       ),
                     ),

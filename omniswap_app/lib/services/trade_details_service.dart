@@ -1,12 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/item_condition.dart';
 import '../models/offer_details.dart';
 import '../models/post_details.dart';
-import 'package:flutter/foundation.dart';
 
-/// One item moving in a trade, with its full details and every photo,
-/// plus who gives it and who receives it.
+/// One item moving in a trade, with the details and photos it had when the
+/// trade was made, plus who gives it and who receives it.
 class TradeExchange {
   const TradeExchange({
     required this.item,
@@ -19,9 +19,11 @@ class TradeExchange {
   final String receiverId;
 }
 
-/// Loads what the trade screen shows beyond the trade row itself: every item
-/// with full details, and the public profile of each person. Phone numbers
-/// are never read here. They come from get_trade_contact.
+/// Loads what the trade screen shows beyond the trade row itself.
+///
+/// Items come from the snapshots taken when the trade started, so a later
+/// edit, photo change or deletion never alters a trade. Phone numbers are
+/// never read here. They come from get_trade_contact.
 class TradeDetailsService {
   TradeDetailsService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
@@ -31,13 +33,16 @@ class TradeDetailsService {
   static const String _imageBucket = 'item-images';
   static const int _signedUrlSeconds = 60 * 60;
 
-  /// Every item in the trade, with full details and all photos, sorted by title.
+  static const String _snapshotFields =
+      'title, description, item_condition, manufacture_year, photo_keys, is_legacy';
+
+  /// Every item in the trade, with the details and photos it had when the
+  /// trade was made, sorted by title.
   Future<List<TradeExchange>> fetchExchanges(String tradeId) async {
     final rows = await _client
         .from('trade_items')
-        .select('giver_user_id, receiver_user_id, '
-        'items(id, title, description, item_condition, manufacture_year, '
-        'item_images(position, storage_key))')
+        .select('item_id, giver_user_id, receiver_user_id, '
+        'item_snapshots($_snapshotFields)')
         .eq('trade_id', tradeId);
 
     final exchanges = await Future.wait<TradeExchange>([
@@ -78,7 +83,8 @@ class TradeDetailsService {
   }
 
   Future<TradeExchange> _toExchange(Map<String, dynamic> row) async {
-    final item = await _toItem(row['items'] as Map<String, dynamic>);
+    final snapshot = row['item_snapshots'] as Map<String, dynamic>;
+    final item = await _toItem({...snapshot, 'id': row['item_id']});
     return TradeExchange(
       item: item,
       giverId: row['giver_user_id'] as String,
@@ -87,12 +93,11 @@ class TradeDetailsService {
   }
 
   Future<PostDetailItem> _toItem(Map<String, dynamic> raw) async {
-    final images = _maps(raw['item_images'])
-      ..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
-
-    final urls = await Future.wait(
-      images.map((image) => _signPath(image['storage_key'] as String)),
-    );
+    final keys = [
+      for (final key in (raw['photo_keys'] as List<dynamic>? ?? const []))
+        key as String,
+    ];
+    final urls = await Future.wait(keys.map(_signPath));
 
     return PostDetailItem(
       id: raw['id'] as String,
@@ -100,6 +105,7 @@ class TradeDetailsService {
       description: (raw['description'] as String?) ?? '',
       condition: ItemCondition.fromDb(raw['item_condition'] as String),
       manufactureYear: raw['manufacture_year'] as int?,
+      isLegacy: raw['is_legacy'] as bool? ?? false,
       // Skip any photo whose signed URL failed.
       photoUrls: [for (final url in urls) if (url != null) url],
     );

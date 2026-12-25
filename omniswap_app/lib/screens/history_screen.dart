@@ -245,6 +245,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
             'Trade #${trade.shortId} · ${trade.dateLine}',
             '${_titles(trade.giving)} → ${_titles(trade.receiving)}',
             if (reason != null) 'Reason: $reason',
+            if (trade.giving.any((e) => e.isLegacy) ||
+                trade.receiving.any((e) => e.isLegacy))
+              'Original details were not recorded for some items.',
             if (trade.status == TradeStatus.expired)
               'The deadline passed before both sides verified.',
           ],

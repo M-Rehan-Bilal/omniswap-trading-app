@@ -5,7 +5,12 @@ import '../models/offer_summary.dart';
 import 'offer_service.dart' show OfferException;
 
 /// Reads and updates the signed-in user's offers (sent and received).
-/// Creating an offer lives in OfferService.
+///
+/// Offer rows come from the offers table. Items come from get_offer_items(),
+/// which reads the snapshots taken when each offer was made. Snapshots never
+/// change, so an offer keeps showing what was offered, even after the items
+/// are edited, re-photographed, traded or deleted. Live item rows are read
+/// only to decide whether a pending offer can be accepted right now.
 class OffersService {
   OffersService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
@@ -15,11 +20,11 @@ class OffersService {
   static const String _imageBucket = 'item-images';
   static const int _signedUrlSeconds = 60 * 60;
 
-  /// offer_post_items is a snapshot of the post's items, taken when the offer
-  /// was made. It stays correct after the post closes.
-  static const String _offerSelect =
-      'id, offerer_id, target_post_id, target_owner_id, status, created_at, '
-      'offer_items(item_id), offer_post_items(item_id)';
+  /// Same limit as get_offer_items() in the database.
+  static const int _idsPerCall = 200;
+
+  static const String _offerColumns =
+      'id, offerer_id, target_post_id, target_owner_id, status, created_at';
 
   String get currentUserId {
     final user = _client.auth.currentUser;
@@ -28,30 +33,23 @@ class OffersService {
   }
 
   /// Every offer I sent or received, newest first.
-  /// Row level security already limits the rows to my own offers.
   Future<List<OfferSummary>> fetchOffers() async {
-    final response = await _client
+    final rows = _maps(await _client
         .from('offers')
-        .select(_offerSelect)
-        .order('created_at', ascending: false);
-
-    return _summarize(response as List);
+        .select(_offerColumns)
+        .order('created_at', ascending: false));
+    return _summarize(rows);
   }
 
   /// Pending and accepted offers made on one post, newest first.
-  /// Row level security shows the post owner every offer made to the post,
-  /// and anyone else only the offers they made themselves.
-  /// Declined and cancelled offers are left out, because their items are
-  /// no longer visible to the parties.
   Future<List<OfferSummary>> fetchOffersForPost(String postId) async {
-    final response = await _client
+    final rows = _maps(await _client
         .from('offers')
-        .select(_offerSelect)
+        .select(_offerColumns)
         .eq('target_post_id', postId)
         .inFilter('status', ['pending', 'accepted'])
-        .order('created_at', ascending: false);
-
-    return _summarize(response as List);
+        .order('created_at', ascending: false));
+    return _summarize(rows);
   }
 
   /// I made this offer and now take it back.
@@ -80,120 +78,116 @@ class OffersService {
   }
 
   // ---------------------------------------------------------------------------
-  // Shared mapping from offer rows to summaries
+  // Mapping offer rows to summaries
   // ---------------------------------------------------------------------------
 
-  Future<List<OfferSummary>> _summarize(List<dynamic> response) async {
+  Future<List<OfferSummary>> _summarize(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return [];
     final me = currentUserId;
 
-    final rows = [
-      for (final row in response) row as Map<String, dynamic>,
-    ];
-    if (rows.isEmpty) return [];
-
-    final itemIds = <String>{};
+    final offerIds = [for (final row in rows) row['id'] as String];
     final userIds = <String>{};
     final postIds = <String>{};
     for (final row in rows) {
-      itemIds.addAll(_itemIdsOf(row['offer_items']));
-      itemIds.addAll(_itemIdsOf(row['offer_post_items']));
       userIds.add(row['offerer_id'] == me
           ? row['target_owner_id'] as String
           : row['offerer_id'] as String);
       postIds.add(row['target_post_id'] as String);
     }
 
-    final items = await _fetchItems(itemIds);
+    final history = await _fetchHistory(offerIds);
     final names = await _fetchNames(userIds);
+
+    // Items I was offered that are no longer free, for the "Accept" lock.
+    final offeredItemIds = {
+      for (final h in history.values)
+        for (final item in h.offered) item.itemId,
+    };
+    final unavailable = await _fetchUnavailableItems(offeredItemIds);
     final lockedPosts = await _fetchPostsWithLockedItems(postIds);
 
-    final paths = <String>{
-      for (final i in items.values)
-        if (i.coverPath != null) i.coverPath!,
+    final coverPaths = {
+      for (final h in history.values)
+        for (final item in [...h.offered, ...h.postItems])
+          if (item.coverPath != null) item.coverPath!,
     };
-    final urls = await _signPaths(paths);
+    final urls = await _signPaths(coverPaths);
 
-    OfferEntry entry(_RawItem raw) => OfferEntry(
-      title: raw.title,
-      url: raw.coverPath == null ? null : urls[raw.coverPath],
-      conditionLabel: raw.conditionLabel,
+    OfferEntry entry(_HistoryItem item) => OfferEntry(
+      title: item.title,
+      url: item.coverPath == null ? null : urls[item.coverPath],
+      conditionLabel: item.conditionLabel,
     );
-
-    /// The items linked to one offer, sorted by title. Items that cannot be
-    /// read (for example, deleted) are skipped.
-    List<_RawItem> resolve(Object? link) {
-      final found = [
-        for (final id in _itemIdsOf(link))
-          if (items[id] != null) items[id]!,
-      ];
-      found.sort(
-              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      return found;
-    }
 
     final summaries = <OfferSummary>[];
     for (final row in rows) {
+      final id = row['id'] as String;
       final isSent = row['offerer_id'] == me;
       final otherId = isSent
           ? row['target_owner_id'] as String
           : row['offerer_id'] as String;
       final postId = row['target_post_id'] as String;
       final status = OfferStatus.fromDb(row['status'] as String);
-      final offered = resolve(row['offer_items']);
+      final h = history[id] ?? _OfferHistory.empty;
 
       // A pending offer is blocked while one of its items is in a trade, or
-      // the post it was made to holds an item in a trade. Same rule as the
-      // database's accept_offer, so the Accept button can be disabled.
+      // the post it was made to holds an item in a trade. Same rule as
+      // accept_offer, so the Accept button can be disabled.
       final isBlocked = status == OfferStatus.pending &&
-          (offered.any((raw) => !raw.available) ||
+          (h.offered.any((item) => unavailable.contains(item.itemId)) ||
               lockedPosts.contains(postId));
 
       summaries.add(OfferSummary(
-        id: row['id'] as String,
+        id: id,
         postId: postId,
         status: status,
         createdAt: DateTime.parse(row['created_at'] as String),
         isSent: isSent,
         otherUserId: otherId,
         otherName: names[otherId] ?? 'Unknown user',
-        offered: [for (final raw in offered) entry(raw)],
-        postItems: [
-          for (final raw in resolve(row['offer_post_items'])) entry(raw),
-        ],
+        offered: [for (final item in h.offered) entry(item)],
+        postItems: [for (final item in h.postItems) entry(item)],
         isBlocked: isBlocked,
       ));
     }
     return summaries;
   }
 
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
+  /// The items of each offer, from its snapshots. An offer missing from the
+  /// result has no recorded items (never happens for a real offer).
+  Future<Map<String, _OfferHistory>> _fetchHistory(List<String> offerIds) async {
+    final result = <String, _OfferHistory>{};
 
-  /// The item ids in an embedded list such as offer_items or offer_post_items.
-  static List<String> _itemIdsOf(Object? link) => [
-    for (final e in (link as List<dynamic>? ?? const <dynamic>[]))
-      (e as Map<String, dynamic>)['item_id'] as String,
-  ];
+    for (var start = 0; start < offerIds.length; start += _idsPerCall) {
+      final end = start + _idsPerCall < offerIds.length
+          ? start + _idsPerCall
+          : offerIds.length;
+      final raw = await _client.rpc(
+        'get_offer_items',
+        params: {'p_offer_ids': offerIds.sublist(start, end)},
+      );
+      for (final row in _maps(raw)) {
+        result[row['offer_id'] as String] = _OfferHistory(
+          offered: _items(row['offered']),
+          postItems: _items(row['post_items']),
+        );
+      }
+    }
+    return result;
+  }
 
-  Future<Map<String, _RawItem>> _fetchItems(Set<String> ids) async {
+  /// Items in this set that are in a trade or deleted right now.
+  Future<Set<String>> _fetchUnavailableItems(Set<String> ids) async {
     if (ids.isEmpty) return {};
     final rows = await _client
         .from('items')
-        .select(
-      'id, title, item_condition, status, deleted_at, '
-          'item_images(position, storage_key)',
-    )
+        .select('id, status, deleted_at')
         .inFilter('id', ids.toList());
 
     return {
-      for (final row in rows)
-        row['id'] as String: _RawItem(
-          title: row['title'] as String,
-          coverPath: _cover(row),
-          conditionLabel: _conditionLabel(row['item_condition']),
-          available: row['status'] == 'available' && row['deleted_at'] == null,
-        ),
+      for (final row in _maps(rows))
+        if (row['status'] != 'available' || row['deleted_at'] != null)
+          row['id'] as String,
     };
   }
 
@@ -208,7 +202,7 @@ class OffersService {
         .neq('status', 'available');
 
     return {
-      for (final row in rows)
+      for (final row in _maps(rows))
         if (row['post_id'] != null) row['post_id'] as String,
     };
   }
@@ -222,7 +216,7 @@ class OffersService {
         .inFilter('id', ids.toList());
 
     return {
-      for (final row in rows)
+      for (final row in _maps(rows))
         row['id'] as String: row['display_name'] as String,
     };
   }
@@ -241,31 +235,62 @@ class OffersService {
     }));
     return urls;
   }
-
-  static String? _cover(Map<String, dynamic> row) {
-    final images = [
-      for (final raw in (row['item_images'] as List<dynamic>? ?? const []))
-        raw as Map<String, dynamic>,
-    ]..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
-    return images.isEmpty ? null : images.first['storage_key'] as String;
-  }
-
-  static String? _conditionLabel(Object? value) =>
-      value == null ? null : ItemCondition.fromDb(value as String).label;
 }
 
-class _RawItem {
-  const _RawItem({
+/// The two sides of one offer, from its snapshots.
+class _OfferHistory {
+  const _OfferHistory({required this.offered, required this.postItems});
+
+  static const _OfferHistory empty =
+  _OfferHistory(offered: [], postItems: []);
+
+  final List<_HistoryItem> offered;
+  final List<_HistoryItem> postItems;
+}
+
+/// One item of an offer, read from its snapshot.
+class _HistoryItem {
+  const _HistoryItem({
+    required this.itemId,
     required this.title,
-    required this.coverPath,
     required this.conditionLabel,
-    required this.available,
+    required this.coverPath,
   });
 
+  /// The live item it was taken from. Used only for the availability check.
+  final String itemId;
   final String title;
-  final String? coverPath;
   final String? conditionLabel;
 
-  /// True when the item is free to trade: available and not deleted.
-  final bool available;
+  /// The first stored photo, or null when the snapshot has none.
+  final String? coverPath;
 }
+
+List<_HistoryItem> _items(Object? value) {
+  final items = [
+    for (final raw in _maps(value))
+      _HistoryItem(
+        itemId: raw['item_id'] as String,
+        title: raw['title'] as String,
+        conditionLabel:
+        ItemCondition.fromDb(raw['condition'] as String).label,
+        coverPath: _firstKey(raw['photo_keys']),
+      ),
+  ];
+  items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+  return items;
+}
+
+String? _firstKey(Object? value) {
+  final keys = _strings(value);
+  return keys.isEmpty ? null : keys.first;
+}
+
+List<Map<String, dynamic>> _maps(Object? value) => [
+  for (final e in (value as List<dynamic>? ?? const <dynamic>[]))
+    e as Map<String, dynamic>,
+];
+
+List<String> _strings(Object? value) => [
+  for (final e in (value as List<dynamic>? ?? const <dynamic>[])) e as String,
+];

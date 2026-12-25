@@ -183,50 +183,48 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
     setState(() => _saving = true);
     try {
-      // Details first. Saving them again on a retry is harmless.
-      await _service.updateItem(
+      await _service.saveItemEdit(
         itemId: widget.item.id,
         title: title,
         description: _descriptionController.text.trim(),
         condition: _condition,
         manufactureYear: year,
+        keptPaths: keptPaths,
+        removedPaths: removedPaths,
+        newPhotos: newPhotos,
       );
-
-      if (removedPaths.isNotEmpty || newPhotos.isNotEmpty) {
-        await _service.updateItemPhotos(
-          itemId: widget.item.id,
-          keptPaths: keptPaths,
-          removedPaths: removedPaths,
-          newPhotos: newPhotos,
-        );
-      }
 
       if (!mounted) return;
       Navigator.pop(context, ItemDetailsOutcome.updated);
     } on ItemException catch (e) {
       _showMessage(e.message);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Save item edit failed: $e');
       _showMessage('Could not save changes. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  /// Asks first, then deletes the item and its photos. Pops with
-  /// [ItemDetailsOutcome.deleted] so the inventory can show a confirmation.
+  /// Asks first, then deletes the item. Pops with [ItemDetailsOutcome.deleted]
+  /// so the inventory reloads and shows its confirmation.
   Future<void> _confirmDelete() async {
     if (_deleting || _saving) return;
+    if (_deleteLocked) {
+      _showMessage(
+        'This item is in a trade right now, so it cannot be deleted.',
+      );
+      return;
+    }
 
+    final posted = widget.item.isPosted;
     final confirmed = await showConfirmDialog(
       context,
       title: 'Delete this item?',
-      message: widget.item.isPosted
-          ? '"${widget.item.title}" will be removed from its post and deleted. '
-          'Its pending offers are cancelled. This cannot be undone.'
-          : widget.item.isHeld
-          ? '"${widget.item.title}" will be deleted, and the pending offers '
-          'that use it are cancelled. This cannot be undone.'
-          : '"${widget.item.title}" will be deleted. This cannot be undone.',
+      message: posted
+          ? 'The item will be removed from its post and from your inventory. '
+          "This can't be undone."
+          : "The item will be removed from your inventory. This can't be undone.",
       confirmLabel: 'Delete',
       destructive: true,
     );
@@ -234,12 +232,16 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
     setState(() => _deleting = true);
     try {
-      await _service.deleteItem(itemId: widget.item.id);
+      await _service.deleteItem(
+        itemId: widget.item.id,
+        photoPaths: List<String>.of(widget.item.photoPaths),
+      );
       if (!mounted) return;
       Navigator.pop(context, ItemDetailsOutcome.deleted);
     } on ItemException catch (e) {
       _showMessage(e.message);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Delete item failed: $e');
       _showMessage('Could not delete the item. Please try again.');
     } finally {
       if (mounted) setState(() => _deleting = false);

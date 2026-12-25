@@ -22,10 +22,17 @@ enum TradeStatus {
 
 /// One item in a trade, with its first photo's storage path resolved to a URL.
 class TradeEntry {
-  const TradeEntry({required this.title, required this.url});
+  const TradeEntry({
+    required this.title,
+    required this.url,
+    this.isLegacy = false,
+  });
 
   final String title;
   final String? url;
+
+  /// True when the original details were never recorded for this item.
+  final bool isLegacy;
 }
 
 /// One trade (direct or cycle), from my side.

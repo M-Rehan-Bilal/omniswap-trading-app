@@ -2,12 +2,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/trade_summary.dart';
 
-/// Loads every trade the signed-in user takes part in: direct trades and
-/// cycles, in every status.
+/// Loads every trade the signed-in user takes part in, in every status.
 ///
-/// RLS already limits the rows: `trades`, `trade_items`, and the item
-/// photos are visible only to participants. `trade_participants` shows only
-/// my own row, so the other people's codes stay hidden.
+/// Titles and photos come from the snapshots taken when each trade item was
+/// created, so the Trades and History lists never change after a trade starts.
+///
+/// RLS limits the rows: trades, trade_items and snapshots are visible only to
+/// participants. trade_participants shows only my own row, so the other
+/// people's codes stay hidden.
 class TradeListService {
   TradeListService([SupabaseClient? client])
       : _client = client ?? Supabase.instance.client;
@@ -48,11 +50,11 @@ class TradeListService {
       for (final row in participantRows) row['trade_id'] as String: row,
     };
 
-    // Every item in these trades, with its giver and receiver.
+    // Every item in these trades, with its giver, receiver and snapshot.
     final itemRows = _maps(await _client
         .from('trade_items')
         .select('trade_id, giver_user_id, receiver_user_id, '
-        'items(title, item_images(position, storage_key))')
+        'item_snapshots(title, photo_keys, is_legacy)')
         .inFilter('trade_id', ids));
 
     final rowsByTrade = <String, List<Map<String, dynamic>>>{};
@@ -72,7 +74,6 @@ class TradeListService {
       final id = trade['id'] as String;
       final rows = rowsByTrade[id] ?? const <Map<String, dynamic>>[];
 
-      // Everyone who gives or receives in this trade, in order of appearance.
       final people = <String>{};
       final giving = <_EntryDraft>[];
       final receiving = <_EntryDraft>[];
@@ -84,7 +85,7 @@ class TradeListService {
           ..add(giver)
           ..add(receiver);
 
-        final entry = _EntryDraft.fromRow(row['items']);
+        final entry = _EntryDraft.fromRow(row['item_snapshots']);
 
         if (giver == me) {
           giving.add(entry);
@@ -133,11 +134,19 @@ class TradeListService {
           ],
           giving: [
             for (final e in draft.giving)
-              TradeEntry(title: e.title, url: urlOf(e.path)),
+              TradeEntry(
+                title: e.title,
+                url: urlOf(e.path),
+                isLegacy: e.isLegacy,
+              ),
           ],
           receiving: [
             for (final e in draft.receiving)
-              TradeEntry(title: e.title, url: urlOf(e.path)),
+              TradeEntry(
+                title: e.title,
+                url: urlOf(e.path),
+                isLegacy: e.isLegacy,
+              ),
           ],
           iAccepted: draft.iAccepted,
           iVerified: draft.iVerified,
@@ -152,7 +161,8 @@ class TradeListService {
   }
 
   /// Display names for the other people in these trades.
-  /// public_profiles hides phone numbers and emails.
+  /// public_profiles hides phone numbers and emails. A deleted account keeps
+  /// its row, so its name shows as "Deleted user".
   Future<Map<String, String>> _loadNames(Set<String> ids) async {
     if (ids.isEmpty) return {};
 
@@ -205,21 +215,32 @@ class _TradeDraft {
 }
 
 class _EntryDraft {
-  const _EntryDraft({required this.title, required this.path});
+  const _EntryDraft({
+    required this.title,
+    required this.path,
+    required this.isLegacy,
+  });
 
   final String title;
   final String? path;
+  final bool isLegacy;
 
+  /// [raw] is the item_snapshots object of one trade item.
   factory _EntryDraft.fromRow(Object? raw) {
-    final item = raw as Map<String, dynamic>?;
-    if (item == null) return const _EntryDraft(title: 'Item', path: null);
+    final snapshot = raw as Map<String, dynamic>?;
+    if (snapshot == null) {
+      return const _EntryDraft(title: 'Item', path: null, isLegacy: false);
+    }
 
-    final images = _maps(item['item_images'])
-      ..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
+    final keys = [
+      for (final key in (snapshot['photo_keys'] as List<dynamic>? ?? const []))
+        key as String,
+    ];
 
     return _EntryDraft(
-      title: item['title'] as String,
-      path: images.isEmpty ? null : images.first['storage_key'] as String,
+      title: snapshot['title'] as String,
+      path: keys.isEmpty ? null : keys.first,
+      isLegacy: snapshot['is_legacy'] as bool? ?? false,
     );
   }
 }

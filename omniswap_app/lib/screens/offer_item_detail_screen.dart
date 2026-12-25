@@ -121,13 +121,20 @@ class _OfferItemDetailScreenState extends State<OfferItemDetailScreen> {
             ],
             const SizedBox(height: AppSpacing.xl),
             const SectionLabel('About this item'),
-            const SizedBox(height: AppSpacing.sm),
-            AppCard(
+            const SizedBox(height: AppSpacing.sm),            AppCard(
               child: Text(
                 description.isEmpty ? 'No description added.' : description,
                 style: texts.bodyLarge,
               ),
             ),
+            if (item.isLegacy) ...[
+              const SizedBox(height: AppSpacing.md),
+              const InfoBanner(
+                icon: Icons.history_rounded,
+                message: 'The original details of this item were not recorded. '
+                    'The details shown are the latest ones we have.',
+              ),
+            ],
           ],
         ),
       ),
