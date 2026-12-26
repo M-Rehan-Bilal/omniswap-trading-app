@@ -14,6 +14,7 @@ import '../widgets/common/common.dart';
 import '../widgets/profile/account_section.dart';
 import '../widgets/profile/profile_widgets.dart';
 import '../controllers/profile_avatar_controller.dart';
+import '../services/auth_service.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key, this.service});
@@ -222,8 +223,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     setState(() => _loggingOut = true);
     try {
-      await _account.logOut();
-      if (mounted) _leaveToRoot('You have been logged out.');
+      final outcome = await _account.logOut();
+      if (!mounted) return;
+      _leaveToRoot(
+        outcome == SignOutOutcome.everywhere
+            ? 'You have been logged out on all devices.'
+            : 'Logged out on this device. Log out again when online '
+            'to end your other sessions.',
+      );
     } catch (_) {
       _showMessage('Could not log out. Please try again.');
     } finally {

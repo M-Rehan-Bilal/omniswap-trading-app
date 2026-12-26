@@ -166,8 +166,10 @@ Future<bool?> showLogOutSheet(
       icon: Icons.logout_rounded,
       title: 'Log out of OmniSwap?',
       message: hasUnsavedChanges
-          ? 'You have unsaved changes. They will be lost.'
-          : 'You can sign back in anytime with Google.',
+          ? 'You have unsaved changes. They will be lost. '
+          'This signs you out on all your devices.'
+          : 'This signs you out on all your devices. '
+          'You can sign back in anytime with Google.',
       confirmLabel: 'Log out',
       danger: false,
     ),

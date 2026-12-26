@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'auth_service.dart';
+
 /// An error the user can read. The message is shown as-is.
 class AccountException implements Exception {
   const AccountException(this.message);
@@ -43,8 +45,9 @@ class AccountService {
 
   final SupabaseClient _client;
 
-  /// Ends the session on this device only.
-  Future<void> logOut() => _client.auth.signOut(scope: SignOutScope.local);
+  /// Signs out of every device, revoking all sessions on the server.
+  /// Returns how far the sign-out reached.
+  Future<SignOutOutcome> logOut() => AuthService(_client).signOutEverywhere();
 
   Future<AccountDeletionSummary> fetchDeletionSummary() async {
     try {
@@ -86,9 +89,11 @@ class AccountService {
     }
 
     try {
-      await _client.auth.signOut(scope: SignOutScope.local);
+      // The server login is already deleted, so a global sign-out would fail
+      // here. Only this device needs clearing.
+      await AuthService(_client).signOut();
     } catch (_) {
-      // The login is already deleted on the server, so this is only cleanup.
+      // Cleanup only. The login no longer exists on the server.
     }
   }
 
