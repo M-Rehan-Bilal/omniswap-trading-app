@@ -5,6 +5,7 @@ import '../theme/theme.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/common/common.dart';
 import '../widgets/common/hero_theme_toggle.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
 /// First screen for a signed-out user. Google sign-in only. The profile
 /// form comes next, in ProfileSetupScreen, after the session exists.
@@ -23,14 +24,19 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      // Opens the browser. The session arrives later through the auth
-      // listener in AuthGate, so nothing else happens here.
+      // Waits for the whole flow: browser tab, redirect, code exchange.
+      // On success, AuthGate replaces this screen, so nothing else is needed.
+      // On cancel, returns false and we stay quietly on this screen.
       await _auth.signInWithGoogle();
+    } on AuthException catch (e) {
+      if (mounted) {
+        showAppMessage(context, e.message, kind: AppMessageKind.error);
+      }
     } catch (_) {
       if (mounted) {
         showAppMessage(
           context,
-          'Google sign-in could not start. Check your connection and try again.',
+          'Google sign-in could not finish. Check your connection and try again.',
           kind: AppMessageKind.error,
         );
       }

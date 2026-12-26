@@ -1,7 +1,10 @@
+// lib/services/browse_service.dart
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/browse_filters.dart';
 import '../models/post_listing.dart';
 import 'photo_urls.dart';
+import 'trade_service.dart' show normalizeModelKey;
 
 /// One page of browse results, plus what the screen needs to load the next one.
 class BrowsePage {
@@ -83,7 +86,8 @@ class BrowseService {
     final posts = await _loadPosts(pageIds);
     final urls = await _signPaths({
       for (final post in posts)
-        if (post.coverPath != null) post.coverPath!,
+        for (final item in post.items)
+          if (item.photos.isNotEmpty) item.photos.first,
     });
 
     return BrowsePage(
@@ -92,6 +96,32 @@ class BrowseService {
       hasMore: hasMore,
       nextOffset: offset + pageIds.length,
     );
+  }
+
+  /// The signed-in user's items that can be offered right now: available,
+  /// not deleted, and not in a trade. Read on its own so it stays light.
+  Future<MyStock> fetchMyStock() async {
+    final me = _client.auth.currentUser?.id;
+    if (me == null) return MyStock.empty;
+
+    final rows = await _client
+        .from('items')
+        .select('id, title')
+        .eq('owner_id', me)
+        .eq('status', 'available')
+        .isFilter('deleted_at', null);
+
+    final items = <StockItem>[];
+    for (final raw in rows as List) {
+      final row = raw as Map<String, dynamic>;
+      final title = row['title'] as String;
+      items.add(StockItem(
+        id: row['id'] as String,
+        title: title,
+        key: normalizeModelKey(title),
+      ));
+    }
+    return MyStock(items);
   }
 
   /// Post ids for one page, in the order the database returns them.

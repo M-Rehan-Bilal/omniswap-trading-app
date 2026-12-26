@@ -3,10 +3,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/browse_filters.dart';
 import '../models/item_condition.dart';
 import '../models/post_listing.dart';
 import '../navigation/omni_nav.dart';
 import '../services/browse_service.dart';
+import '../services/trade_service.dart' show normalizeModelKey;
 import '../theme/theme.dart';
 import '../widgets/common/common.dart';
 import '../widgets/listing_card.dart';
@@ -19,79 +21,55 @@ const double _bottomClearance = 110;
 /// How close to the end of the grid (in pixels) the next page starts loading.
 const double _loadAheadPx = 480;
 
-/// Height of the floating controls: 32 top (clears the header curve),
-/// 52 search row, 12 gap, 36 filter pills, 12 bottom.
+/// Height of the floating controls: 32 top (clears the header curve), 52
+/// search row, 12 gap, 36 pill row, 12 bottom.
 const double _controlsHeight = 144;
 
-/// Pages loaded automatically while filters hide most posts. After this,
-/// the screen shows a "Load more" button instead.
+/// Pages loaded automatically while filters hide most posts.
 const int _maxAutoLoads = 6;
 
-/// How a listing is shaped.
-enum ListingType { any, single, bundle }
+/// Minimum-condition choices. Null means any condition. "Poor" is left out,
+/// because a minimum of Poor accepts everything, which is the same as Any.
+const List<ItemCondition?> _conditionChoices = [
+  null,
+  ItemCondition.newItem,
+  ItemCondition.likeNew,
+  ItemCondition.good,
+  ItemCondition.fair,
+];
 
-/// Everything the user can filter or sort by. Sort runs on the server.
-/// The other filters run on the posts already loaded.
-class BrowseFilters {
-  const BrowseFilters({
-    this.newestFirst = true,
-    this.type = ListingType.any,
-    this.conditions = const <ItemCondition>{},
-    this.openToOffers = false,
-  });
+// -----------------------------------------------------------------------------
+// Labels and icons
+// -----------------------------------------------------------------------------
 
-  final bool newestFirst;
-  final ListingType type;
+/// Chip label for a minimum condition, matching the item form.
+String _minChipLabel(ItemCondition? c) => c == null ? 'Any' : c.label;
 
-  /// Posts with at least one item in one of these conditions. Empty means any.
-  final Set<ItemCondition> conditions;
+/// Pill label for an active minimum condition.
+String _minPillLabel(ItemCondition c) =>
+    c == ItemCondition.newItem ? 'New only' : 'Min: ${c.label}';
 
-  /// Only posts that accept items they did not list.
-  final bool openToOffers;
+String _swapLabel(SwapMatch m) => switch (m) {
+  SwapMatch.anything => 'Anything',
+  SwapMatch.wantsMine => 'Wants my items',
+  SwapMatch.acceptsAny => 'Accepts any item',
+};
 
-  /// How many filter groups are set. Sort is not counted.
-  int get activeCount =>
-      (type == ListingType.any ? 0 : 1) +
-          (conditions.isEmpty ? 0 : 1) +
-          (openToOffers ? 1 : 0);
+IconData _swapIcon(SwapMatch m) => switch (m) {
+  SwapMatch.anything => Icons.apps_rounded,
+  SwapMatch.wantsMine => Icons.favorite_border_rounded,
+  SwapMatch.acceptsAny => Icons.all_inclusive_rounded,
+};
 
-  bool get hasActive => activeCount > 0;
+String _shapeLabel(ListingShape s) => switch (s) {
+  ListingShape.any => 'All',
+  ListingShape.single => 'Single items',
+  ListingShape.bundle => 'Bundles',
+};
 
-  bool matches(PostListing post) {
-    switch (type) {
-      case ListingType.single:
-        if (post.isBundle) return false;
-      case ListingType.bundle:
-        if (!post.isBundle) return false;
-      case ListingType.any:
-        break;
-    }
-
-    if (openToOffers && !post.acceptsOutsideWants) return false;
-
-    if (conditions.isNotEmpty) {
-      final keys = {for (final c in conditions) c.dbValue};
-      if (!post.items.any((item) => keys.contains(item.condition))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  BrowseFilters copyWith({
-    bool? newestFirst,
-    ListingType? type,
-    Set<ItemCondition>? conditions,
-    bool? openToOffers,
-  }) {
-    return BrowseFilters(
-      newestFirst: newestFirst ?? this.newestFirst,
-      type: type ?? this.type,
-      conditions: conditions ?? this.conditions,
-      openToOffers: openToOffers ?? this.openToOffers,
-    );
-  }
-}
+/// The line on a card that says which of the user's items this post takes.
+String? _matchNote(SwapFit fit) =>
+    fit.takes.isEmpty ? null : 'You can offer: ${fit.takes.join(' + ')}';
 
 /// A text field with no outline, so it can sit inside a styled container.
 InputDecoration _plainField({
@@ -117,6 +95,10 @@ InputDecoration _plainField({
   );
 }
 
+// -----------------------------------------------------------------------------
+// Screen
+// -----------------------------------------------------------------------------
+
 class BrowseScreen extends StatefulWidget {
   const BrowseScreen({super.key});
 
@@ -141,8 +123,17 @@ class _BrowseScreenState extends State<BrowseScreen>
   /// Posts loaded so far, in database order. Filters are applied on top.
   final List<PostListing> _posts = [];
 
-  /// Signed URLs for cover photos, keyed by storage path.
+  /// Signed URLs for photos, keyed by storage path.
   final Map<String, String> _urlByPath = {};
+
+  /// The search text the current results were fetched with. Highlights use
+  /// this, so they always agree with the server.
+  String _activeSearch = '';
+
+  /// What the signed-in user can offer. Feeds the swap filter and the
+  /// "You can offer" line on each card.
+  MyStock _stock = MyStock.empty;
+  bool _stockFailed = false;
 
   BrowseFilters _filters = const BrowseFilters();
 
@@ -162,11 +153,6 @@ class _BrowseScreenState extends State<BrowseScreen>
   int _requestId = 0;
 
   bool get _searching => _searchController.text.trim().isNotEmpty;
-
-  List<PostListing> get _visible => [
-    for (final post in _posts)
-      if (_filters.matches(post)) post,
-  ];
 
   @override
   void initState() {
@@ -189,9 +175,10 @@ class _BrowseScreenState extends State<BrowseScreen>
   // ---------------------------------------------------------------------------
 
   /// Starts again from the first page. The list stays on screen until new
-  /// results arrive.
+  /// results arrive. Your stock is read in parallel.
   Future<void> _reload() async {
     final id = ++_requestId;
+    _activeSearch = _searchController.text.trim();
     _autoLoads = 0;
     setState(() {
       _loading = true;
@@ -199,6 +186,8 @@ class _BrowseScreenState extends State<BrowseScreen>
       _loadMoreFailed = false;
       _error = null;
     });
+
+    unawaited(_loadStock());
 
     try {
       final page = await _service.fetchPage(
@@ -231,6 +220,22 @@ class _BrowseScreenState extends State<BrowseScreen>
       }
     } finally {
       if (mounted && id == _requestId) setState(() => _loading = false);
+    }
+  }
+
+  /// Reads the items the user can offer. A failure is remembered, so the
+  /// screen can say so instead of claiming the user has no items.
+  Future<void> _loadStock() async {
+    try {
+      final stock = await _service.fetchMyStock();
+      if (!mounted) return;
+      setState(() {
+        _stock = stock;
+        _stockFailed = false;
+      });
+    } catch (e) {
+      debugPrint('Browse stock load failed: $e');
+      if (mounted) setState(() => _stockFailed = true);
     }
   }
 
@@ -275,8 +280,8 @@ class _BrowseScreenState extends State<BrowseScreen>
   }
 
   /// When the grid is too short to scroll, the user cannot reach the next
-  /// page. This loads it, up to [_maxAutoLoads] times. Filters often hide
-  /// most posts, so this keeps the screen from looking empty.
+  /// page. Filters often hide most posts, so this keeps loading, up to
+  /// [_maxAutoLoads] times, before it shows a button instead.
   void _fillIfShort() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_hasMore || _loading || _loadingMore) return;
@@ -298,7 +303,7 @@ class _BrowseScreenState extends State<BrowseScreen>
   }
 
   // ---------------------------------------------------------------------------
-  // Search and filters
+  // Search, filters and images
   // ---------------------------------------------------------------------------
 
   void _onSearchChanged(String _) {
@@ -333,7 +338,7 @@ class _BrowseScreenState extends State<BrowseScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
-      builder: (_) => _FilterSheet(initial: _filters),
+      builder: (_) => _FilterSheet(initial: _filters, stock: _stock),
     );
     if (next == null || !mounted) return;
     _applyFilters(next);
@@ -357,20 +362,44 @@ class _BrowseScreenState extends State<BrowseScreen>
     return path == null ? null : _urlByPath[path];
   }
 
+  /// The signed URL of one item's first photo.
+  String? _imageFor(PostedItem item) {
+    if (item.photos.isEmpty) return null;
+    return _urlByPath[item.photos.first];
+  }
+
+  /// The item of [post] that the active search matched, or null. It uses the
+  /// same two rules as browse_post_ids: the text, and the key without spaces
+  /// or symbols. The first matching item wins.
+  PostedItem? _matchedItem(PostListing post) {
+    final term = _activeSearch.toLowerCase();
+    if (term.isEmpty) return null;
+    final key = normalizeModelKey(term);
+
+    for (final item in post.items) {
+      if (item.title.toLowerCase().contains(term) ||
+          item.modelName.toLowerCase().contains(term) ||
+          (key.isNotEmpty && item.modelKey.contains(key))) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    final visible = _visible;
+    final matches = applyBrowseFilters(_posts, _filters, _stock);
 
     return OmniScaffold(
       appBar: const OmniAppBar(title: Text('Browse'), isRoot: true),
       body: RefreshIndicator(
         onRefresh: _reload,
         edgeOffset: kHeaderCurveDepth + AppSpacing.sm,
-        child: _buildScroll(visible),
+        child: _buildScroll(matches),
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => Navigator.pushNamed(context, '/add-item'),
@@ -384,9 +413,9 @@ class _BrowseScreenState extends State<BrowseScreen>
     );
   }
 
-  /// One scroll view for everything. The controls form a floating app bar:
-  /// they slide away when the user scrolls down and snap back on scroll up.
-  Widget _buildScroll(List<PostListing> visible) {
+  /// One scroll view. The controls form a floating app bar that slides away
+  /// on scroll down and returns on scroll up.
+  Widget _buildScroll(List<PostMatch> matches) {
     final colors = context.colors;
 
     return CustomScrollView(
@@ -407,15 +436,15 @@ class _BrowseScreenState extends State<BrowseScreen>
           shadowColor: colors.shadow.withValues(alpha: 0.18),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(_controlsHeight),
-            child: _buildControls(visible.length),
+            child: _buildControls(matches.length),
           ),
         ),
-        ..._contentSlivers(visible),
+        ..._contentSlivers(matches),
       ],
     );
   }
 
-  Widget _buildControls(int shownCount) {
+  Widget _buildControls(int shown) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -452,16 +481,16 @@ class _BrowseScreenState extends State<BrowseScreen>
           const SizedBox(height: AppSpacing.md),
           SizedBox(
             height: 36,
-            child: _buildPills(shownCount),
+            child: _buildPills(shown),
           ),
         ],
       ),
     );
   }
 
-  /// A horizontal row: the result count, the sort, and one removable pill
-  /// for each active filter.
-  Widget _buildPills(int shownCount) {
+  /// A horizontal row: the result count, the sort, one removable pill per
+  /// active filter, and a Clear pill.
+  Widget _buildPills(int shown) {
     final texts = context.texts;
     final colors = context.colors;
     final f = _filters;
@@ -469,7 +498,7 @@ class _BrowseScreenState extends State<BrowseScreen>
     final chips = <Widget>[
       Center(
         child: Text(
-          _countLabel(shownCount),
+          _countLabel(shown),
           style: texts.labelMedium?.copyWith(
             color: colors.onSurfaceVariant,
             fontWeight: FontWeight.w700,
@@ -479,7 +508,8 @@ class _BrowseScreenState extends State<BrowseScreen>
       PopupMenuButton<bool>(
         tooltip: 'Sort posts',
         initialValue: f.newestFirst,
-        onSelected: (value) => _applyFilters(_filters.copyWith(newestFirst: value)),
+        onSelected: (value) =>
+            _applyFilters(_filters.copyWith(newestFirst: value)),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
@@ -493,34 +523,37 @@ class _BrowseScreenState extends State<BrowseScreen>
           trailingIcon: Icons.keyboard_arrow_down_rounded,
         ),
       ),
-      if (f.type != ListingType.any)
+      if (f.swapMatch != SwapMatch.anything)
         _FilterPill(
-          label: f.type == ListingType.bundle ? 'Bundles' : 'Single items',
+          label: _swapLabel(f.swapMatch),
+          icon: _swapIcon(f.swapMatch),
           active: true,
           onRemove: () =>
-              _applyFilters(_filters.copyWith(type: ListingType.any)),
+              _applyFilters(_filters.copyWith(swapMatch: SwapMatch.anything)),
         ),
-      if (f.conditions.isNotEmpty)
+      if (f.minCondition != null)
         _FilterPill(
-          label: _conditionLabel(f.conditions),
-          active: true,
-          onRemove: () => _applyFilters(
-            _filters.copyWith(conditions: const <ItemCondition>{}),
-          ),
-        ),
-      if (f.openToOffers)
-        _FilterPill(
-          label: 'Open to offers',
-          icon: Icons.swap_horiz_rounded,
+          label: _minPillLabel(f.minCondition!),
+          icon: Icons.verified_outlined,
           active: true,
           onRemove: () =>
-              _applyFilters(_filters.copyWith(openToOffers: false)),
+              _applyFilters(_filters.copyWith(clearCondition: true)),
+        ),
+      if (f.shape != ListingShape.any)
+        _FilterPill(
+          label: _shapeLabel(f.shape),
+          icon: f.shape == ListingShape.bundle
+              ? Icons.layers_rounded
+              : Icons.sell_outlined,
+          active: true,
+          onRemove: () =>
+              _applyFilters(_filters.copyWith(shape: ListingShape.any)),
         ),
       if (f.hasActive)
         _FilterPill(
           label: 'Clear',
           icon: Icons.close_rounded,
-          onTap: () => _applyFilters(BrowseFilters(newestFirst: f.newestFirst)),
+          onTap: () => _applyFilters(f.cleared()),
         ),
     ];
 
@@ -563,19 +596,11 @@ class _BrowseScreenState extends State<BrowseScreen>
     return '$shown$plus $noun';
   }
 
-  static String _conditionLabel(Set<ItemCondition> conditions) {
-    final labels = [
-      for (final c in ItemCondition.values)
-        if (conditions.contains(c)) c.label,
-    ];
-    return labels.length <= 2 ? labels.join(', ') : '${labels.length} conditions';
-  }
-
   // ---------------------------------------------------------------------------
   // Content
   // ---------------------------------------------------------------------------
 
-  List<Widget> _contentSlivers(List<PostListing> visible) {
+  List<Widget> _contentSlivers(List<PostMatch> matches) {
     // First load: skeleton cards that match the grid's shape.
     if (_loading && _posts.isEmpty) {
       return [
@@ -605,11 +630,17 @@ class _BrowseScreenState extends State<BrowseScreen>
       return [_fill(ErrorState(message: error, onRetry: _reload))];
     }
 
-    // Filters hid everything on the pages loaded so far, and more pages may
-    // match. Keep searching instead of showing an empty state too early.
-    if (visible.isEmpty) {
-      if (_loadingMore ||
-          (_hasMore && _autoLoads < _maxAutoLoads && !_loadMoreFailed)) {
+    if (matches.isEmpty) {
+      // Filters hid every loaded post. More pages may match, or the swap
+      // filter is still waiting for the user's items. Keep looking instead
+      // of showing an empty state too early.
+      final waitingForStock = _filters.swapMatch == SwapMatch.wantsMine &&
+          !_stock.loaded &&
+          !_stockFailed;
+      final morePagesMayMatch =
+          _hasMore && _autoLoads < _maxAutoLoads && !_loadMoreFailed;
+
+      if (_loadingMore || waitingForStock || morePagesMayMatch) {
         return [_fill(const _ScanningNotice())];
       }
       return [_fill(_emptyView())];
@@ -630,12 +661,16 @@ class _BrowseScreenState extends State<BrowseScreen>
             crossAxisSpacing: AppSpacing.md,
             childAspectRatio: AppSizes.gridAspectRatio,
           ),
-          itemCount: visible.length,
+          itemCount: matches.length,
           itemBuilder: (_, i) {
-            final post = visible[i];
+            final match = matches[i];
+            final post = match.post;
+            final hit = _matchedItem(post);
             return ListingCard(
               post: post,
-              imageUrl: _urlFor(post),
+              featured: hit,
+              imageUrl: hit != null ? _imageFor(hit) : _urlFor(post),
+              matchNote: _matchNote(match.fit),
               onTap: () => _openPost(post),
             );
           },
@@ -654,11 +689,17 @@ class _BrowseScreenState extends State<BrowseScreen>
   }
 
   Widget _emptyView() {
+    final f = _filters;
     final searching = _searching;
-    final filtered = _filters.hasActive;
+    final filtered = f.hasActive;
+    final needsStock = f.swapMatch == SwapMatch.wantsMine;
 
     final String message;
-    if (searching && filtered) {
+    if (needsStock && _stockFailed) {
+      message = 'Could not load your items. Pull down to try again.';
+    } else if (needsStock && _stock.loaded && _stock.isEmpty) {
+      message = 'Add an item to your inventory to see posts that want it.';
+    } else if (searching && filtered) {
       message = 'No posts match this search and these filters.';
     } else if (searching) {
       message = 'No items match your search.';
@@ -682,16 +723,26 @@ class _BrowseScreenState extends State<BrowseScreen>
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: [
+            if (needsStock && _stock.loaded && _stock.isEmpty && !_stockFailed)
+              OutlinedButton(
+                onPressed: () => Navigator.pushNamed(context, '/add-item'),
+                child: const Text('Add an item'),
+              ),
             if (searching)
-              TextButton(onPressed: _clearSearch, child: const Text('Clear search')),
+              TextButton(
+                onPressed: _clearSearch,
+                child: const Text('Clear search'),
+              ),
             if (filtered)
               TextButton(
-                onPressed: () =>
-                    _applyFilters(BrowseFilters(newestFirst: _filters.newestFirst)),
+                onPressed: () => _applyFilters(f.cleared()),
                 child: const Text('Clear filters'),
               ),
             if (_hasMore)
-              OutlinedButton(onPressed: _loadMore, child: const Text('Load more posts')),
+              OutlinedButton(
+                onPressed: _loadMore,
+                child: const Text('Load more posts'),
+              ),
           ],
         ),
       ],
@@ -757,8 +808,7 @@ class _BrowseScreenState extends State<BrowseScreen>
 // Search
 // -----------------------------------------------------------------------------
 
-/// A pill-shaped search field with a soft shadow. The search icon uses the
-/// brand colour, and a clear button appears as soon as there is text.
+/// A pill-shaped search field. A clear button appears once there is text.
 class _SearchBox extends StatelessWidget {
   const _SearchBox({
     required this.controller,
@@ -822,8 +872,8 @@ class _SearchBox extends StatelessWidget {
   }
 }
 
-/// The filter button. Filled with the brand blue when filters are active,
-/// with a yellow count badge.
+/// The filter button. Filled with the brand blue while filters are active,
+/// with a yellow badge showing how many.
 class _FilterButton extends StatelessWidget {
   const _FilterButton({required this.activeCount, required this.onTap});
 
@@ -890,8 +940,8 @@ class _FilterButton extends StatelessWidget {
   }
 }
 
-/// A pill for the filter row. It can be a button (tap), a removable filter
-/// (× removes it), or both.
+/// A pill in the filter row. It can be a button, a removable filter (×), or
+/// both.
 class _FilterPill extends StatelessWidget {
   const _FilterPill({
     required this.label,
@@ -919,7 +969,6 @@ class _FilterPill extends StatelessWidget {
         ? colors.primary.withValues(alpha: 0.45)
         : colors.outlineVariant;
     final remove = onRemove;
-    final tap = onTap;
 
     final content = Padding(
       padding: EdgeInsets.only(
@@ -969,7 +1018,7 @@ class _FilterPill extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         customBorder: const StadiumBorder(),
-        onTap: tap,
+        onTap: onTap,
         child: SizedBox(
           height: 36,
           child: Center(child: content),
@@ -984,10 +1033,18 @@ class _FilterPill extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 /// Edits a copy of the filters. Nothing changes until "Apply filters".
+///
+/// Three groups, each one choice:
+///   Show       what the post needs from you (swap match)
+///   Condition  the lowest condition every item may have
+///   Listing    single items, bundles, or both
+///
+/// Sort is not repeated here, because the pill row already has a sort menu.
 class _FilterSheet extends StatefulWidget {
-  const _FilterSheet({required this.initial});
+  const _FilterSheet({required this.initial, required this.stock});
 
   final BrowseFilters initial;
+  final MyStock stock;
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -999,7 +1056,27 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   void initState() {
     super.initState();
-    _draft = widget.initial;
+    final initial = widget.initial;
+    // "Wants my items" needs stock. Without it, the saved choice is dropped.
+    _draft = initial.swapMatch == SwapMatch.wantsMine && widget.stock.isEmpty
+        ? initial.copyWith(swapMatch: SwapMatch.anything)
+        : initial;
+  }
+
+  /// One line that explains the selected swap option. It changes with the
+  /// choice, so the user never has to guess what a chip means.
+  String get _swapHint {
+    final stock = widget.stock;
+    return switch (_draft.swapMatch) {
+      SwapMatch.anything => 'Every post, whatever your items are.',
+      SwapMatch.wantsMine when !stock.loaded => 'Loading your items...',
+      SwapMatch.wantsMine when stock.isEmpty =>
+      'Add items to your inventory to use this.',
+      SwapMatch.wantsMine =>
+      'Posts that ask for items you hold now. A bundle needs every item in it.',
+      SwapMatch.acceptsAny =>
+      'Posts that take any of your items, even ones they did not list.',
+    };
   }
 
   @override
@@ -1007,6 +1084,7 @@ class _FilterSheetState extends State<_FilterSheet> {
     final colors = context.colors;
     final texts = context.texts;
     final d = _draft;
+    final stock = widget.stock;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -1020,6 +1098,7 @@ class _FilterSheetState extends State<_FilterSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Header
             Row(
               children: [
                 Container(
@@ -1034,178 +1113,108 @@ class _FilterSheetState extends State<_FilterSheet> {
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Text(
-                    'Filter posts',
+                    'Filters',
                     style: texts.titleLarge?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
                 TextButton(
-                  onPressed: () => setState(() => _draft = const BrowseFilters()),
+                  onPressed: () => setState(() => _draft = _draft.cleared()),
                   child: const Text('Reset'),
                 ),
               ],
             ),
             const SizedBox(height: AppSpacing.xl),
 
-            const SectionLabel('Sort by'),
-            const SizedBox(height: AppSpacing.sm),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment<bool>(
-                    value: true,
-                    label: Text('Newest first'),
-                    icon: Icon(Icons.arrow_downward_rounded, size: 16),
-                  ),
-                  ButtonSegment<bool>(
-                    value: false,
-                    label: Text('Oldest first'),
-                    icon: Icon(Icons.arrow_upward_rounded, size: 16),
-                  ),
-                ],
-                selected: {d.newestFirst},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => setState(
-                      () => _draft = _draft.copyWith(newestFirst: selection.first),
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            const SectionLabel('Listing type'),
-            const SizedBox(height: AppSpacing.sm),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<ListingType>(
-                segments: const [
-                  ButtonSegment<ListingType>(
-                    value: ListingType.any,
-                    label: Text('All'),
-                  ),
-                  ButtonSegment<ListingType>(
-                    value: ListingType.single,
-                    label: Text('Single'),
-                    icon: Icon(Icons.sell_outlined, size: 16),
-                  ),
-                  ButtonSegment<ListingType>(
-                    value: ListingType.bundle,
-                    label: Text('Bundles'),
-                    icon: Icon(Icons.layers_rounded, size: 16),
-                  ),
-                ],
-                selected: {d.type},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => setState(
-                      () => _draft = _draft.copyWith(type: selection.first),
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            Row(
-              children: [
-                const Expanded(child: SectionLabel('Item condition')),
-                if (d.conditions.isNotEmpty)
-                  Text(
-                    '${d.conditions.length} selected',
-                    style: texts.labelMedium?.copyWith(color: colors.primary),
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                for (final condition in ItemCondition.values)
-                  FilterChip(
-                    label: Text(condition.label),
-                    selected: d.conditions.contains(condition),
-                    showCheckmark: true,
-                    checkmarkColor: colors.primary,
-                    selectedColor: colors.primaryContainer,
-                    backgroundColor: colors.surface,
-                    side: BorderSide(
-                      color: d.conditions.contains(condition)
-                          ? colors.primary
-                          : colors.outline,
-                    ),
-                    labelStyle: texts.bodyMedium?.copyWith(
-                      color: d.conditions.contains(condition)
-                          ? colors.primary
-                          : colors.onSurface,
-                      fontWeight: d.conditions.contains(condition)
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                    onSelected: (on) {
-                      final next = {..._draft.conditions};
-                      if (on) {
-                        next.add(condition);
-                      } else {
-                        next.remove(condition);
-                      }
-                      setState(() => _draft = _draft.copyWith(conditions: next));
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm,
-              ),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: colors.outlineVariant),
-              ),
-              child: Row(
+            // Show
+            _SheetSection(
+              title: 'Show posts',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                    ),
-                    child: Icon(
-                      Icons.swap_horiz_rounded,
-                      size: 18,
-                      color: colors.primary,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Open to other offers', style: texts.titleSmall),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Only posts that accept items they did not list',
-                          style: texts.bodySmall,
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      for (final m in SwapMatch.values)
+                        _Choice(
+                          label: _swapLabel(m),
+                          icon: _swapIcon(m),
+                          selected: d.swapMatch == m,
+                          enabled: m != SwapMatch.wantsMine || !stock.isEmpty,
+                          onTap: () => setState(
+                                () => _draft = _draft.copyWith(swapMatch: m),
+                          ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                  Switch(
-                    value: d.openToOffers,
-                    onChanged: (value) => setState(
-                          () => _draft = _draft.copyWith(openToOffers: value),
-                    ),
-                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(_swapHint, style: texts.bodySmall),
                 ],
               ),
             ),
             const SizedBox(height: AppSpacing.xl),
+
+            // Condition
+            _SheetSection(
+              title: 'Minimum condition',
+              hint: 'Every item in the post must be at least this good. '
+                  'A bundle is judged by its weakest item.',
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final c in _conditionChoices)
+                    _Choice(
+                      label: _minChipLabel(c),
+                      selected: d.minCondition == c,
+                      onTap: () => setState(
+                            () => _draft = _draft.copyWith(
+                          minCondition: c,
+                          clearCondition: c == null,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+
+            // Listing
+            _SheetSection(
+              title: 'Listing',
+              child: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<ListingShape>(
+                  segments: const [
+                    ButtonSegment<ListingShape>(
+                      value: ListingShape.any,
+                      label: Text('All'),
+                    ),
+                    ButtonSegment<ListingShape>(
+                      value: ListingShape.single,
+                      label: Text('Single'),
+                      icon: Icon(Icons.sell_outlined, size: 16),
+                    ),
+                    ButtonSegment<ListingShape>(
+                      value: ListingShape.bundle,
+                      label: Text('Bundles'),
+                      icon: Icon(Icons.layers_rounded, size: 16),
+                    ),
+                  ],
+                  selected: {d.shape},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (selection) => setState(
+                        () => _draft = _draft.copyWith(shape: selection.first),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xxl),
 
             ElevatedButton(
-              onPressed: () => Navigator.pop(context, _draft),
+              onPressed: () => Navigator.pop(context, d),
               child: const Text('Apply filters'),
             ),
           ],
@@ -1215,11 +1224,88 @@ class _FilterSheetState extends State<_FilterSheet> {
   }
 }
 
+/// A titled group in the filter sheet, with an optional explanation.
+class _SheetSection extends StatelessWidget {
+  const _SheetSection({required this.title, required this.child, this.hint});
+
+  final String title;
+  final String? hint;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final note = hint;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionLabel(title),
+        if (note != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(note, style: texts.bodySmall),
+        ],
+        const SizedBox(height: AppSpacing.sm),
+        child,
+      ],
+    );
+  }
+}
+
+/// A single-choice chip with the same look as the condition picker on the
+/// item form: a yellow fill with dark text when selected.
+class _Choice extends StatelessWidget {
+  const _Choice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+    this.enabled = true,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final texts = context.texts;
+    final glyph = icon;
+
+    return ChoiceChip(
+      avatar: glyph == null
+          ? null
+          : Icon(
+        glyph,
+        size: 16,
+        color: selected ? colors.onSecondary : colors.onSurfaceVariant,
+      ),
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: enabled ? (_) => onTap() : null,
+      selectedColor: colors.secondary,
+      backgroundColor: colors.surface,
+      disabledColor: colors.surfaceContainerHighest,
+      side: BorderSide(
+        color: selected ? colors.secondary : colors.outline,
+      ),
+      labelStyle: texts.bodyMedium?.copyWith(
+        color: selected ? colors.onSecondary : colors.onSurface,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Loading and empty visuals
 // -----------------------------------------------------------------------------
 
-/// A placeholder card with the same shape as a listing. It pulses softly.
+/// A placeholder with the same shape as a listing card. It pulses softly.
 class _SkeletonCard extends StatefulWidget {
   const _SkeletonCard();
 

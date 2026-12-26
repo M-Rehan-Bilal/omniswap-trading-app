@@ -216,9 +216,9 @@ class ListingFrame extends StatelessWidget {
 
 /// A listing card for a post, used on Home, Browse and All listings.
 ///
-/// Single item: the item's name and what the poster wants.
-/// Bundle: the cover item's name with "+N more", a "N items" chip on the
-/// photo, and what the poster wants.
+/// [featured] is an item of the post that a search matched. When it is not
+/// the cover, the card shows that item instead, so a match inside a bundle
+/// is visible. [matchNote] explains why the post fits the user's items.
 class ListingCard extends StatelessWidget {
   const ListingCard({
     super.key,
@@ -227,11 +227,13 @@ class ListingCard extends StatelessWidget {
     required this.onTap,
     this.width,
     this.cycleLength,
+    this.matchNote,
+    this.featured,
   });
 
   final PostListing post;
 
-  /// Signed URL of the cover photo, or null while loading or if none exists.
+  /// Signed URL of the photo shown, or null while loading or if none exists.
   final String? imageUrl;
   final VoidCallback onTap;
 
@@ -241,6 +243,12 @@ class ListingCard extends StatelessWidget {
   /// Number of traders in the cycle this post belongs to. Null for a
   /// direct trade or a plain listing.
   final int? cycleLength;
+
+  /// Line under the wants, in the primary colour. Null uses the default.
+  final String? matchNote;
+
+  /// An item of this post that matched the search. Null for no search.
+  final PostedItem? featured;
 
   /// "wants PS5", or "wants PS5, +1" when the poster lists more than one
   /// want. "Open to any item" when nothing is listed.
@@ -258,13 +266,25 @@ class ListingCard extends StatelessWidget {
     final cycle = cycleLength;
     final count = post.items.length;
     final extra = post.extraItemCount;
+    final hit = featured;
+
+    // A match counts as "shown" only when it is not the cover item.
+    final showsHit = hit != null && hit.id != post.cover?.id;
+
+    final String title = hit?.title ?? post.coverTitle;
+    final String? countLabel = showsHit
+        ? (post.isBundle ? 'in bundle' : null)
+        : (extra > 0 ? '+$extra more' : null);
+
+    final note =
+        matchNote ?? (post.acceptsOutsideWants ? 'Accepts any item' : null);
 
     return ListingFrame(
-      title: post.coverTitle,
-      countLabel: extra > 0 ? '+$extra more' : null,
+      title: title,
+      countLabel: countLabel,
       subtitle: _wantsLine,
       imageUrl: imageUrl,
-      icon: iconForModel(post.modelName),
+      icon: iconForModel(hit?.modelName ?? post.modelName),
       onTap: onTap,
       width: width,
       topLeft: cycle == null
@@ -277,11 +297,7 @@ class ListingCard extends StatelessWidget {
         icon: Icons.layers_rounded,
       )
           : null,
-      // Wants are listed AND other offers are welcome. When nothing is
-      // listed, the subtitle already says "Open to any item".
-      note: post.wants.isNotEmpty && post.acceptsOutsideWants
-          ? 'Open to other offers'
-          : null,
+      note: note,
       reserveNote: true,
     );
   }
