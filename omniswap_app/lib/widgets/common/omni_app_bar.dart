@@ -15,6 +15,9 @@ import 'theme_toggle_button.dart';
 /// header, the same way on every screen. The header is painted on top.
 /// The first widget of any body needs at least kHeaderCurveDepth of top
 /// padding, or the curve covers it.
+///
+/// While the keyboard is open, the floating action button is hidden. Scaffold
+/// lifts the FAB above the keyboard, which put it over the search results.
 class OmniScaffold extends StatelessWidget {
   const OmniScaffold({
     super.key,
@@ -37,14 +40,25 @@ class OmniScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
 
+    // True while the on-screen keyboard is up. Reading viewInsets here makes
+    // this widget rebuild when the keyboard opens or closes.
+    final keyboardOpen = media.viewInsets.bottom > 0;
+
     // Where the curve line sits. The body starts here, under the header.
     final bodyTop =
         media.padding.top + appBar.preferredSize.height - kHeaderCurveDepth;
 
+    final fab = floatingActionButton;
+
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: appBar,
-      floatingActionButton: floatingActionButton,
+      floatingActionButton: fab == null
+          ? null
+          : _HideWhileTyping(
+        visible: !keyboardOpen,
+        child: fab,
+      ),
       floatingActionButtonLocation: floatingActionButtonLocation,
       bottomNavigationBar: bottomNavigationBar,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
@@ -56,6 +70,29 @@ class OmniScaffold extends StatelessWidget {
           padding: EdgeInsets.only(top: bodyTop),
           child: body,
         ),
+      ),
+    );
+  }
+}
+
+/// Shrinks and disables a floating button while [visible] is false. The
+/// widget stays in the tree, so Scaffold does not run its own FAB transition,
+/// and taps pass through to the content underneath.
+class _HideWhileTyping extends StatelessWidget {
+  const _HideWhileTyping({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedScale(
+        scale: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        child: child,
       ),
     );
   }
